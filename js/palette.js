@@ -6,6 +6,7 @@ import { openEventModal } from './event-modal.js';
 import { openTaskModal } from './task-modal.js';
 import { scheduleTask } from './schedule.js';
 import { importIcsFile } from './ics.js';
+import { openMp3Picker } from './views/music.js';
 import {
   dateKey, parseKey, addDays, startOfWeek, timeLabel, esc, clamp, snapMinutes,
   formatShortDate, downloadFile, DAY_SHORT,
@@ -81,6 +82,10 @@ function commands() {
       toast('Backup downloaded', { type: 'success' });
     } },
     { id: 'import-ics', icon: 'upload', label: 'Import calendar (.ics)', hint: 'Bring a timetable file into Tempo', run: () => importIcsFile() },
+    { id: 'import-mp3', icon: 'music', label: 'Import MP3 files', hint: 'Add local songs to the music tab', run: () => {
+      store.setUi({ view: 'music' });
+      setTimeout(() => openMp3Picker(), 260);
+    } },
     { id: 'shortcuts', icon: 'command', label: 'Keyboard shortcuts', hint: 'See every shortcut', run: openShortcuts },
   ];
 }
@@ -130,6 +135,7 @@ export function openShortcuts() {
     ['⇧ N', 'New task'],
     ['T', 'Jump to today'],
     ['← / →', 'Previous / next week'],
+    ['Space', 'Play / pause music in the Music tab'],
     ['⌘ Z', 'Undo'],
     ['⇧ ⌘ Z', 'Redo'],
     ['?', 'This help'],

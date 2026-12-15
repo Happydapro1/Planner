@@ -249,6 +249,7 @@ export function renderSettings(root, state) {
             <div><kbd>⇧</kbd><kbd>N</kbd><span>New task</span></div>
             <div><kbd>T</kbd><span>Jump to today</span></div>
             <div><kbd>←</kbd><kbd>→</kbd><span>Previous / next week</span></div>
+            <div><kbd>Space</kbd><span>Play / pause music (Music tab)</span></div>
             <div><kbd>⌘</kbd><kbd>Z</kbd><span>Undo</span></div>
             <div><kbd>⇧</kbd><kbd>⌘</kbd><kbd>Z</kbd><span>Redo</span></div>
             <div><kbd>?</kbd><span>Shortcut help</span></div>

@@ -2,11 +2,11 @@
 
 import * as store from './store.js';
 import { ICON, icon, toast, beep } from './ui.js';
-import { renderWeek } from './views/week.js?v=7';
+import { renderWeek } from './views/week.js?v=8';
 import { renderTasks } from './views/tasks.js';
 import { renderNotes } from './views/notes.js?v=7';
 import { renderFocus, isFocusTimerRunning } from './views/focus.js';
-import { renderMusic } from './views/music.js';
+import { renderMusic, toggleMusicPlayback } from './views/music.js';
 import { renderStats } from './views/stats.js';
 import { renderSettings } from './views/settings.js';
 import { openPalette, openShortcuts } from './palette.js';
@@ -329,6 +329,15 @@ document.addEventListener('keydown', (e) => {
   if (typing) return;
   if (document.querySelector('.palette-backdrop')) return;
   if (document.querySelector('.modal-backdrop')) return;
+
+  if (e.key === ' ' || e.code === 'Space') {
+    const onControl = e.target instanceof Element && e.target.closest('button, a, input, textarea, select, [role="button"]');
+    if (store.get().ui.view === 'music' && !onControl) {
+      e.preventDefault();
+      toggleMusicPlayback();
+    }
+    return;
+  }
 
   if (e.key === '?') {
     e.preventDefault();

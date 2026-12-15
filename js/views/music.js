@@ -1,27 +1,20 @@
-/* Music tab: search lofi and study playlists, keep a library, and play songs. */
+/* Music tab: search lofi and study playlists, import MP3s, keep a library, and play songs. */
 
-import { icon, pageHead, toast } from '../ui.js';
+import { icon, pageHead, toast, promptDialog } from '../ui.js';
 import { esc } from '../util.js';
 
 const API = 'https://api.audius.co/v1';
 const APP = 'TempoPlanner';
 const STORE_KEY = 'tempo.music.v1';
 const MAX_LIBRARY = 16;
-
-const GENRES = [
-  { id: 'lofi', label: 'Lofi', query: 'lofi' },
-  { id: 'study', label: 'Study', query: 'study lofi' },
-  { id: 'chillhop', label: 'Chillhop', query: 'chillhop' },
-  { id: 'beats', label: 'Beats', query: 'lofi beats' },
-  { id: 'jazz', label: 'Jazz', query: 'lofi jazz' },
-  { id: 'ambient', label: 'Ambient', query: 'ambient' },
-  { id: 'piano', label: 'Piano', query: 'relaxing piano' },
-];
+const MAX_IMPORT_MB = 150;
+const DB_NAME = 'tempo-music-files';
+const DB_STORE = 'files';
 
 /* ------------------------------------------------------------- storage */
 
 function defaults() {
-  return { library: [], volume: 0.8, shuffle: false, repeat: 'off', query: '', genre: 'lofi', activeId: '' };
+  return { library: [], volume: 0.8, shuffle: false, repeat: 'off', query: '', activeId: '' };
 }
 
 function sanitize(parsed) {
@@ -46,7 +39,6 @@ function sanitize(parsed) {
     shuffle: !!parsed.shuffle,
     repeat: ['off', 'all', 'one'].includes(parsed.repeat) ? parsed.repeat : 'off',
     query: typeof parsed.query === 'string' ? parsed.query : '',
-    genre: typeof parsed.genre === 'string' ? parsed.genre : base.genre,
     activeId: typeof parsed.activeId === 'string' ? parsed.activeId : '',
   };
 }
@@ -69,6 +61,62 @@ function saveMem() {
   }
 }
 
+/* ----------------------------------------------------- IndexedDB (MP3s) */
+
+let dbPromise = null;
+
+function openDb() {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE, { keyPath: 'id' });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('Could not open storage'));
+  }).catch((err) => {
+    dbPromise = null;
+    throw err;
+  });
+  return dbPromise;
+}
+
+async function idbAll() {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(DB_STORE, 'readonly');
+    const req = tx.objectStore(DB_STORE).getAll();
+    req.onsuccess = () => resolve(req.result || []);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbPut(record) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(DB_STORE, 'readwrite');
+    tx.objectStore(DB_STORE).put(record);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+async function idbDelete(id) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(DB_STORE, 'readwrite');
+    tx.objectStore(DB_STORE).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
 /* ---------------------------------------------------------- run state */
 
 let audio = null;
@@ -83,6 +131,12 @@ const tracksCache = new Map();
 let searchSeq = 0;
 let panelSeq = 0;
 let panelLoadingId = '';
+
+const imported = [];
+const fileBlobs = new Map();
+const fileUrls = new Map();
+let importedPromise = null;
+let importBusy = false;
 
 /* ------------------------------------------------------------- helpers */
 
@@ -115,8 +169,29 @@ function usableTrack(t) {
   return !!(t && t.id && t.title && !t.is_delete && !t.is_stream_gated && t.is_streamable !== false);
 }
 
-function streamUrl(id) {
-  return `${API}/tracks/${encodeURIComponent(id)}/stream?app_name=${encodeURIComponent(APP)}`;
+function fileUrlFor(id) {
+  if (fileUrls.has(id)) return fileUrls.get(id);
+  const blob = fileBlobs.get(id);
+  if (!blob) return '';
+  const url = URL.createObjectURL(blob);
+  fileUrls.set(id, url);
+  return url;
+}
+
+function trackSrc(track) {
+  if (track.fileId) return fileUrlFor(track.fileId);
+  return `${API}/tracks/${encodeURIComponent(track.id)}/stream?app_name=${encodeURIComponent(APP)}`;
+}
+
+function importedTracks() {
+  return imported.map((f) => ({
+    id: `local:${f.id}`,
+    fileId: f.id,
+    title: f.name,
+    artist: 'Your file',
+    duration: f.duration || 0,
+    artwork: '',
+  }));
 }
 
 function fmtTime(sec) {
@@ -149,7 +224,209 @@ async function fetchJson(url) {
   }
 }
 
+/* ------------------------------------------------------- imported MP3s */
+
+function isMp3(file) {
+  return !!(file && (/audio\/mpeg/i.test(file.type || '') || /\.mp3$/i.test(file.name || '')));
+}
+
+function cleanName(filename) {
+  const name = String(filename || '').replace(/\.mp3$/i, '').trim();
+  return name || 'Untitled';
+}
+
+function probeDuration(url) {
+  return new Promise((resolve) => {
+    const probe = new Audio();
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      probe.removeAttribute('src');
+      resolve(value);
+    };
+    probe.preload = 'metadata';
+    probe.addEventListener('loadedmetadata', () => finish(isFinite(probe.duration) && probe.duration > 0 ? probe.duration : 0), { once: true });
+    probe.addEventListener('error', () => finish(0), { once: true });
+    setTimeout(() => finish(0), 6000);
+    probe.src = url;
+  });
+}
+
+function loadImported() {
+  if (!importedPromise) {
+    importedPromise = (async () => {
+      try {
+        const records = await idbAll();
+        const fresh = records
+          .filter((rec) => rec && rec.id && rec.blob)
+          .map((rec) => ({
+            id: String(rec.id),
+            name: String(rec.name || 'Untitled'),
+            size: Number(rec.size) || rec.blob.size || 0,
+            duration: Number(rec.duration) || 0,
+            addedAt: Number(rec.addedAt) || 0,
+            blob: rec.blob,
+          }));
+        fresh.sort((a, b) => a.addedAt - b.addedAt);
+        for (const rec of fresh) {
+          if (imported.some((f) => f.id === rec.id)) continue;
+          imported.push({ id: rec.id, name: rec.name, size: rec.size, duration: rec.duration, addedAt: rec.addedAt });
+          fileBlobs.set(rec.id, rec.blob);
+        }
+      } catch {
+        /* IndexedDB unavailable — imported files work for this session only */
+      }
+      paintImported();
+      paintTracks();
+    })();
+  }
+  return importedPromise;
+}
+
+async function importFiles(fileList) {
+  await loadImported();
+  const all = Array.from(fileList || []);
+  const files = all.filter(isMp3);
+  const rejected = all.length - files.length;
+  if (!files.length) {
+    toast('Choose MP3 files to import.', { type: 'warn' });
+    return;
+  }
+  if (importBusy) return;
+  importBusy = true;
+  paintImported();
+  let added = 0;
+  let tooBig = 0;
+  for (const file of files) {
+    if (file.size > MAX_IMPORT_MB * 1024 * 1024) {
+      tooBig += 1;
+      continue;
+    }
+    try {
+      const id = `file_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+      const blob = file.slice(0, file.size, 'audio/mpeg');
+      const probeUrl = URL.createObjectURL(blob);
+      const duration = await probeDuration(probeUrl);
+      URL.revokeObjectURL(probeUrl);
+      const rec = {
+        id,
+        name: cleanName(file.name),
+        size: file.size,
+        duration,
+        addedAt: Date.now() + added,
+        blob,
+      };
+      fileBlobs.set(id, blob);
+      try {
+        await idbPut(rec);
+      } catch {
+        /* keep in memory when storage is blocked */
+      }
+      imported.push({ id, name: rec.name, size: rec.size, duration: rec.duration, addedAt: rec.addedAt });
+      added += 1;
+    } catch {
+      /* skip a file that could not be read */
+    }
+  }
+  importBusy = false;
+  if (added) toast(`Imported ${added} MP3 file${added === 1 ? '' : 's'}`, { type: 'success' });
+  if (rejected) toast(`${rejected} file${rejected === 1 ? '' : 's'} skipped — only MP3 files can be imported.`, { type: 'info' });
+  if (tooBig) toast(`${tooBig} file${tooBig === 1 ? '' : 's'} skipped — each file must be under ${MAX_IMPORT_MB} MB.`, { type: 'warn' });
+  paintImported();
+}
+
+export function openMp3Picker() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.mp3,audio/mpeg';
+  input.multiple = true;
+  input.addEventListener('change', () => {
+    const files = Array.from(input.files || []);
+    if (files.length) importFiles(files);
+  });
+  input.click();
+}
+
+function playImported(id) {
+  const tracks = importedTracks();
+  const idx = tracks.findIndex((t) => t.fileId === id);
+  if (idx < 0) return;
+  playFrom({ id: 'imported', title: 'Your MP3s' }, tracks, idx);
+}
+
+async function renameImported(id) {
+  const item = imported.find((f) => f.id === id);
+  if (!item) return;
+  const name = await promptDialog({
+    title: 'Rename track',
+    label: 'Track name',
+    value: item.name,
+    placeholder: 'Track name',
+    confirmText: 'Rename',
+  });
+  if (!name) return;
+  item.name = name;
+  queue.tracks.forEach((t) => {
+    if (t.fileId === id) t.title = name;
+  });
+  try {
+    await idbPut({ id, name, size: item.size, duration: item.duration, addedAt: item.addedAt, blob: fileBlobs.get(id) });
+  } catch {
+    /* renamed in memory only */
+  }
+  paintImported();
+  paintPlayer();
+  toast('Track renamed', { type: 'success' });
+}
+
+async function removeImported(id) {
+  const idx = imported.findIndex((f) => f.id === id);
+  if (idx < 0) return;
+  imported.splice(idx, 1);
+  const url = fileUrls.get(id);
+  if (url) {
+    URL.revokeObjectURL(url);
+    fileUrls.delete(id);
+  }
+  fileBlobs.delete(id);
+  try {
+    await idbDelete(id);
+  } catch {
+    /* ignore */
+  }
+  if (queue.playlistId === 'imported') {
+    const curTrack = queue.index >= 0 ? queue.tracks[queue.index] : null;
+    if (curTrack && curTrack.fileId === id) {
+      queue.playlistId = '';
+      queue.name = '';
+      queue.tracks = [];
+      queue.index = -1;
+      stopPlayback();
+    } else {
+      const qIdx = queue.tracks.findIndex((t) => t.fileId === id);
+      if (qIdx >= 0) {
+        queue.tracks.splice(qIdx, 1);
+        if (qIdx < queue.index) queue.index -= 1;
+      }
+    }
+  }
+  paintImported();
+  paintPlayer();
+  paintProgress();
+  toast('File removed', { type: 'success' });
+}
+
 /* ------------------------------------------------------------ playback */
+
+function stopPlayback() {
+  if (audio) {
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+  }
+  document.body.classList.remove('is-music-playing');
+}
 
 function ensureAudio() {
   if (audio) return audio;
@@ -174,7 +451,8 @@ function onAudioError() {
   const track = queue.index >= 0 ? queue.tracks[queue.index] : null;
   if (!track || lastErrorTrack === track.id) return;
   lastErrorTrack = track.id;
-  toast('Could not play this song. Try another one.', { type: 'warn' });
+  if (track.fileId) toast('Could not play this file. Try importing it again.', { type: 'warn' });
+  else toast('Could not play this song. Try another one.', { type: 'warn' });
   paintPlayer();
 }
 
@@ -191,9 +469,14 @@ function onEnded() {
 function playIndex(i) {
   const track = queue.tracks[i];
   if (!track) return;
+  const src = trackSrc(track);
+  if (!src) {
+    toast('This file is not available any more.', { type: 'warn' });
+    return;
+  }
   queue.index = i;
   const a = ensureAudio();
-  a.src = streamUrl(track.id);
+  a.src = src;
   a.volume = mem.volume;
   const attempt = a.play();
   if (attempt && typeof attempt.catch === 'function') {
@@ -258,7 +541,14 @@ function prevTrack() {
 
 function togglePlay() {
   if (!queue.tracks.length) {
-    if (panel.playlist && panel.tracks.length) playFrom(panel.playlist, panel.tracks, 0);
+    if (panel.playlist && panel.tracks.length) {
+      playFrom(panel.playlist, panel.tracks, 0);
+      return;
+    }
+    if (imported.length) {
+      playImported(imported[0].id);
+      return;
+    }
     return;
   }
   if (queue.index < 0) {
@@ -272,6 +562,10 @@ function togglePlay() {
   } else {
     a.pause();
   }
+}
+
+export function toggleMusicPlayback() {
+  togglePlay();
 }
 
 /* ------------------------------------------------------------- library */
@@ -372,8 +666,6 @@ async function runSearch(raw) {
   const query = String(raw || '').trim();
   if (!query) return;
   mem.query = query;
-  const matched = GENRES.find((g) => g.query === query || g.label.toLowerCase() === query.toLowerCase());
-  if (matched) mem.genre = matched.id;
   saveMem();
   const seq = ++searchSeq;
   search.query = query;
@@ -469,6 +761,55 @@ function paintLibrary() {
   bindImgFallback(libEl);
 }
 
+function paintImported() {
+  const root = rootRef;
+  if (!root || !root.isConnected) return;
+  const zone = root.querySelector('[data-import-zone]');
+  const countEl = root.querySelector('[data-imported-count]');
+  const btn = root.querySelector('[data-import-btn]');
+  if (countEl) countEl.textContent = imported.length ? `${imported.length} file${imported.length === 1 ? '' : 's'}` : '';
+  if (btn) {
+    btn.disabled = importBusy;
+    const label = btn.querySelector('[data-import-label]');
+    if (label) label.textContent = importBusy ? 'Importing…' : 'Import MP3';
+  }
+  if (!zone) return;
+  if (!imported.length) {
+    zone.innerHTML = `
+      <button type="button" class="music-drop" data-import-open>
+        ${icon('upload')}
+        <span class="music-drop-text">
+          <strong class="music-drop-title">Import MP3 files</strong>
+          <span class="music-drop-sub">Click here or drop MP3 files here. They stay on this device.</span>
+        </span>
+      </button>`;
+    return;
+  }
+  const curTrack = queue.index >= 0 ? queue.tracks[queue.index] : null;
+  const playing = !!(audio && !audio.paused && !audio.ended);
+  zone.innerHTML = `
+    <div class="music-file-list">
+      ${imported
+        .map((f) => {
+          const current = !!(curTrack && curTrack.fileId === f.id && queue.playlistId === 'imported');
+          return `
+        <div class="music-file ${current ? 'is-current' : ''} ${current && playing ? 'is-playing' : ''}">
+          <button type="button" class="mf-main" data-file-play="${esc(f.id)}" title="Play ${esc(f.name)}">
+            <span class="mf-icon">${current ? '<span class="mt-eq" aria-hidden="true"><i></i><i></i><i></i></span>' : icon('music')}</span>
+            <span class="mf-info">
+              <span class="mf-title">${esc(f.name)}</span>
+              <span class="mf-sub">MP3${f.duration ? ` · ${fmtTime(f.duration)}` : ''}</span>
+            </span>
+          </button>
+          <button type="button" class="icon-btn icon-btn-sm" data-file-rename="${esc(f.id)}" title="Rename" aria-label="Rename ${esc(f.name)}">${icon('edit')}</button>
+          <button type="button" class="icon-btn icon-btn-sm" data-file-remove="${esc(f.id)}" title="Remove" aria-label="Remove ${esc(f.name)}">${icon('trash')}</button>
+        </div>`;
+        })
+        .join('')}
+      <div class="music-drop-hint">Drop more MP3 files here to import them</div>
+    </div>`;
+}
+
 function paintPanel() {
   const root = rootRef;
   if (!root || !root.isConnected) return;
@@ -540,15 +881,16 @@ function paintPanel() {
 function paintPlayer() {
   const root = rootRef;
   if (!root || !root.isConnected) return;
-  const bar = root.querySelector('[data-player]');
-  if (!bar) return;
   const track = queue.index >= 0 ? queue.tracks[queue.index] : null;
   const playing = !!(track && audio && !audio.paused && !audio.ended);
+  document.body.classList.toggle('is-music-playing', playing);
+  const bar = root.querySelector('[data-player]');
+  if (!bar) return;
   const titleEl = bar.querySelector('[data-mp-title]');
   const artistEl = bar.querySelector('[data-mp-artist]');
   const artEl = bar.querySelector('[data-mp-art]');
   if (titleEl) titleEl.textContent = track ? track.title : 'Nothing playing';
-  if (artistEl) artistEl.textContent = track ? `${track.artist}${queue.name ? ` · ${queue.name}` : ''}` : 'Pick a playlist to start';
+  if (artistEl) artistEl.textContent = track ? `${track.artist}${queue.name ? ` · ${queue.name}` : ''}` : 'Pick a playlist or import an MP3';
   if (artEl) {
     artEl.style.backgroundImage = track && track.artwork ? `url("${track.artwork.replace(/"/g, '%22')}")` : '';
     artEl.classList.toggle('has-art', !!(track && track.artwork));
@@ -559,7 +901,7 @@ function paintPlayer() {
     playBtn.innerHTML = playing ? icon('pause') : icon('play');
     playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
     playBtn.title = playing ? 'Pause' : 'Play';
-    playBtn.disabled = !track && !(panel.playlist && panel.tracks.length);
+    playBtn.disabled = !track && !(panel.playlist && panel.tracks.length) && !imported.length;
   }
   const has = queue.tracks.length > 0;
   const prevBtn = bar.querySelector('[data-mp-prev]');
@@ -601,6 +943,23 @@ function paintTracks() {
         if (!num.querySelector('.mt-eq')) num.innerHTML = '<span class="mt-eq" aria-hidden="true"><i></i><i></i><i></i></span>';
       } else if (num.querySelector('.mt-eq')) {
         num.textContent = String(i + 1);
+      }
+    }
+  });
+  const curTrack = queue.index >= 0 ? queue.tracks[queue.index] : null;
+  root.querySelectorAll('[data-file-play]').forEach((row) => {
+    const current = !!(curTrack && curTrack.fileId === row.dataset.filePlay && queue.playlistId === 'imported');
+    const wrap = row.closest('.music-file');
+    if (wrap) {
+      wrap.classList.toggle('is-current', current);
+      wrap.classList.toggle('is-playing', current && playing);
+    }
+    const ic = row.querySelector('.mf-icon');
+    if (ic) {
+      if (current) {
+        if (!ic.querySelector('.mt-eq')) ic.innerHTML = '<span class="mt-eq" aria-hidden="true"><i></i><i></i><i></i></span>';
+      } else if (ic.querySelector('.mt-eq')) {
+        ic.innerHTML = icon('music');
       }
     }
   });
@@ -647,13 +1006,12 @@ export function renderMusic(root, state) {
       if (!cached) loadTracks(entry);
     }
   }
-  const activeGenre = GENRES.some((g) => g.id === mem.genre) ? mem.genre : 'lofi';
   root.innerHTML = `
     <section class="page page-music">
       ${pageHead({
         eyebrow: 'Focus soundtrack',
         title: 'Music',
-        subtitle: 'Search lofi and study playlists, keep your favourites and play songs while you work.',
+        subtitle: 'Search lofi and study playlists, import your own MP3s and play songs while you work.',
         actions: '',
       })}
       <div class="music-search card">
@@ -662,10 +1020,6 @@ export function renderMusic(root, state) {
           <input class="input music-search-input" type="search" data-search-input placeholder="Search lofi, study beats, chillhop…" value="${esc(mem.query)}" autocomplete="off" aria-label="Search playlists">
           <button type="submit" class="btn btn-primary btn-sm">Search</button>
         </form>
-        <div class="music-genres">
-          <span class="music-genres-label">Try</span>
-          ${GENRES.map((g) => `<button type="button" class="chip ${g.id === activeGenre ? 'is-active' : ''}" data-genre="${g.id}">${esc(g.label)}</button>`).join('')}
-        </div>
       </div>
 
       <section class="music-section" data-search-section hidden>
@@ -683,6 +1037,15 @@ export function renderMusic(root, state) {
         <div class="music-cards" data-library></div>
       </section>
 
+      <section class="music-section">
+        <div class="music-section-head">
+          <h2>Your MP3s <span class="music-count" data-imported-count></span></h2>
+          <button type="button" class="btn btn-sm" data-import-btn>${icon('upload')} <span data-import-label>Import MP3</span></button>
+          <input type="file" accept=".mp3,audio/mpeg" multiple hidden data-import-input>
+        </div>
+        <div class="music-import" data-import-zone></div>
+      </section>
+
       <section class="music-section" data-panel hidden></section>
 
       <div class="music-player" data-player>
@@ -690,7 +1053,7 @@ export function renderMusic(root, state) {
           <div class="mp-art" data-mp-art>${icon('music')}</div>
           <div class="mp-meta">
             <div class="mp-title" data-mp-title>Nothing playing</div>
-            <div class="mp-artist" data-mp-artist>Pick a playlist to start</div>
+            <div class="mp-artist" data-mp-artist>Pick a playlist or import an MP3</div>
           </div>
         </div>
         <div class="mp-center">
@@ -716,6 +1079,8 @@ export function renderMusic(root, state) {
   mount(root);
   paintSearch();
   paintLibrary();
+  paintImported();
+  loadImported();
   paintPanel();
   paintPlayer();
   paintProgress();
@@ -728,18 +1093,7 @@ function mount(root) {
     e.preventDefault();
     runSearch(input ? input.value : '');
   });
-  root.querySelectorAll('[data-genre]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const g = GENRES.find((x) => x.id === btn.dataset.genre);
-      if (!g) return;
-      mem.genre = g.id;
-      mem.query = g.query;
-      saveMem();
-      if (input) input.value = g.query;
-      root.querySelectorAll('[data-genre]').forEach((b) => b.classList.toggle('is-active', b === btn));
-      runSearch(g.query);
-    });
-  });
+
   root.querySelector('[data-search-close]')?.addEventListener('click', () => {
     search.ran = false;
     search.results = [];
@@ -782,6 +1136,61 @@ function mount(root) {
       if (p) openPlaylist(p, 'library');
     }
   });
+
+  // Imported MP3 files
+  const importInput = root.querySelector('[data-import-input]');
+  root.querySelector('[data-import-btn]')?.addEventListener('click', () => importInput?.click());
+  importInput?.addEventListener('change', () => {
+    const files = Array.from(importInput.files || []);
+    importInput.value = '';
+    if (files.length) importFiles(files);
+  });
+  const zone = root.querySelector('[data-import-zone]');
+  zone?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-import-open]')) {
+      importInput?.click();
+      return;
+    }
+    const play = e.target.closest('[data-file-play]');
+    if (play) {
+      playImported(play.dataset.filePlay);
+      return;
+    }
+    const rename = e.target.closest('[data-file-rename]');
+    if (rename) {
+      renameImported(rename.dataset.fileRename);
+      return;
+    }
+    const remove = e.target.closest('[data-file-remove]');
+    if (remove) removeImported(remove.dataset.fileRemove);
+  });
+  if (zone) {
+    let dragDepth = 0;
+    const hasFiles = (e) => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files'));
+    zone.addEventListener('dragenter', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth += 1;
+      zone.classList.add('is-dragover');
+    });
+    zone.addEventListener('dragover', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    });
+    zone.addEventListener('dragleave', () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (!dragDepth) zone.classList.remove('is-dragover');
+    });
+    zone.addEventListener('drop', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth = 0;
+      zone.classList.remove('is-dragover');
+      const files = Array.from(e.dataTransfer.files || []);
+      if (files.length) importFiles(files);
+    });
+  }
 
   root.querySelector('[data-panel]')?.addEventListener('click', (e) => {
     const play = e.target.closest('[data-play]');

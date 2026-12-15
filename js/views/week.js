@@ -304,24 +304,12 @@ export function renderWeek(root, state) {
       <header class="print-head">
         <div class="print-brand">
           <span class="print-wordmark">Tempo</span>
-          <span class="print-tagline">Timetable planner</span>
         </div>
         <div class="print-title-block">
           <h1>${esc(headline)}</h1>
           <p class="print-range">${esc(range)}</p>
         </div>
-        <div class="print-meta">
-          <span>${esc(subtitle)}</span>
-          <span>${timeLabel(s.dayStart, hour24)}–${timeLabel(s.dayEnd, hour24)} · ${s.slot} min slots</span>
-          <span>Printed ${esc(formatLongDate(new Date()))}</span>
-        </div>
       </header>
-
-      <div class="print-legend">
-        ${state.categories
-          .map((c) => `<span class="print-legend-item"><i class="dot" style="--cat:${store.COLORS[c.color]}"></i>${esc(c.name)}</span>`)
-          .join('')}
-      </div>
 
       ${pageHead({
         eyebrow,

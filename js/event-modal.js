@@ -21,7 +21,8 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
   const state = store.get();
   const s = state.settings;
   const editing = !!event;
-  const isRecurring = editing && event.repeat === 'weekly';
+  const isRecurring = editing && (event.repeat === 'weekly' || event.repeat === 'daily');
+  const repeatLabel = event && event.repeat === 'daily' ? 'Daily event' : 'Weekly event';
   const occurrenceDate = date instanceof Date ? date : parseKey(date) || new Date();
   const formDate = editing ? (isRecurring ? occurrenceDate : parseKey(event.date) || occurrenceDate) : occurrenceDate;
 
@@ -49,6 +50,7 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
           <span class="field-label">Repeats</span>
           <select class="select" name="repeat">
             <option value="weekly" ${!editing || event.repeat === 'weekly' ? 'selected' : ''}>Every week</option>
+            <option value="daily" ${editing && event.repeat === 'daily' ? 'selected' : ''}>Every day</option>
             <option value="once" ${editing && event.repeat === 'once' ? 'selected' : ''}>This date only</option>
           </select>
         </label>
@@ -67,7 +69,7 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
           </div>
         </div>
       </div>
-      <div class="form-row-note" id="repeat-hint">${isRecurring ? `Repeats every ${weekdayName(event.weekday)}. Editing changes every week.` : 'A one-off block on this date.'}</div>
+      <div class="form-row-note" id="repeat-hint">${isRecurring ? (event.repeat === 'daily' ? 'Repeats every day at this time. Editing changes every day.' : `Repeats every ${weekdayName(event.weekday)}. Editing changes every week.`) : 'A one-off block on this date.'}</div>
       <div class="form-grid">
         <label class="field">
           <span class="field-label">Location</span>
@@ -90,7 +92,7 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
 
   const left = editing
     ? `<button type="button" class="btn btn-ghost btn-danger-text" data-delete>${icon('trash')} Delete</button>
-       ${isRecurring ? `<button type="button" class="btn btn-ghost" data-skip>Skip this week</button>` : ''}
+       ${isRecurring ? `<button type="button" class="btn btn-ghost" data-skip>${event.repeat === 'daily' ? 'Skip this day' : 'Skip this week'}</button>` : ''}
        <button type="button" class="btn btn-ghost" data-duplicate>${icon('copy')} Duplicate</button>`
     : '';
 
@@ -105,7 +107,7 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
 
   const modal = openModal({
     title: editing ? 'Edit event' : 'New event',
-    subtitle: editing ? (isRecurring ? 'Weekly event' : formatLongDate(formDate)) : formatLongDate(formDate),
+    subtitle: editing ? (isRecurring ? repeatLabel : formatLongDate(formDate)) : formatLongDate(formDate),
     body,
     footer,
     size: 'md',
@@ -122,10 +124,12 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
   const durationChip = modal.el.querySelector('#duration-chip');
 
   function refreshDerived() {
-    const weekly = repeatSelect.value === 'weekly';
-    if (weekly) {
+    const mode = repeatSelect.value;
+    if (mode === 'weekly') {
       const d = parseKey(dateInput.value) || new Date();
       hint.textContent = `Repeats every ${DAY_SHORT[d.getDay()]}${editing && event.repeat === 'weekly' ? '. Editing changes every week.' : '.'}`;
+    } else if (mode === 'daily') {
+      hint.textContent = `Repeats every day at this time${editing && event.repeat === 'daily' ? '. Editing changes every day.' : '.'}`;
     } else {
       hint.textContent = 'A one-off block on this date.';
     }
@@ -204,7 +208,7 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
         const target = st.events.find((x) => x.id === event.id);
         if (!target) return;
         Object.assign(target, payload);
-        if (repeat === 'weekly') {
+        if (repeat === 'weekly' || repeat === 'daily') {
           target.date = null;
           target.exdates = target.exdates || [];
         } else {
@@ -232,9 +236,9 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
   if (deleteBtn) {
     deleteBtn.addEventListener('click', async () => {
       const ok = await confirmDialog({
-        title: isRecurring ? 'Delete weekly event?' : 'Delete event?',
+        title: isRecurring ? (event.repeat === 'daily' ? 'Delete daily event?' : 'Delete weekly event?') : 'Delete event?',
         message: isRecurring
-          ? `“${esc(event.title)}” will be removed from every week.`
+          ? `“${esc(event.title)}” will be removed from ${event.repeat === 'daily' ? 'every day' : 'every week'}.`
           : `“${esc(event.title)}” will be deleted.`,
         confirmText: 'Delete',
         danger: true,
@@ -257,7 +261,7 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
         if (!target) return;
         target.exdates = Array.from(new Set([...(target.exdates || []), key]));
       });
-      toast('Skipped this week', { type: 'success', action: { label: 'Undo', onClick: () => store.undo() } });
+      toast(event.repeat === 'daily' ? 'Skipped this day' : 'Skipped this week', { type: 'success', action: { label: 'Undo', onClick: () => store.undo() } });
       modal.close();
     });
   }
@@ -276,7 +280,7 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
       });
       modal.close();
       toast('Event duplicated', { type: 'success' });
-      setTimeout(() => openEventModal({ event: copy, date: copy.repeat === 'weekly' ? occurrenceDate : parseKey(copy.date) }), 60);
+      setTimeout(() => openEventModal({ event: copy, date: copy.repeat === 'weekly' || copy.repeat === 'daily' ? occurrenceDate : parseKey(copy.date) }), 60);
     });
   }
 

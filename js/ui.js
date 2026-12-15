@@ -49,6 +49,11 @@ export const ICON = {
   filter: svg('<path d="M3 5h18l-7 8v6l-4 2v-8L3 5z"/>'),
   more: svg('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),
   external: svg('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/>'),
+  music: svg('<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>'),
+  skipBack: svg('<path d="M19 5v14L8 12l11-7z"/><path d="M5 5v14"/>'),
+  skipForward: svg('<path d="M5 5v14l11-7L5 5z"/><path d="M19 5v14"/>'),
+  shuffle: svg('<path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>'),
+  volume: svg('<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9a4 4 0 010 6"/>'),
 };
 
 /** Wrap an icon in a span so it can be styled/sized consistently. */

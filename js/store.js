@@ -377,8 +377,8 @@ export function instancesForDate(target, date) {
   const weekday = new Date(date).getDay();
   const out = [];
   for (const event of target.events) {
-    if (event.repeat === 'weekly') {
-      if (event.weekday !== weekday) continue;
+    if (event.repeat === 'weekly' || event.repeat === 'daily') {
+      if (event.repeat === 'weekly' && event.weekday !== weekday) continue;
       if ((event.exdates || []).includes(key)) continue;
       out.push(makeInstance(event, date));
     } else if (event.date === key) {

@@ -2,10 +2,11 @@
 
 import * as store from './store.js';
 import { ICON, icon, toast, beep } from './ui.js';
-import { renderWeek } from './views/week.js?v=6';
+import { renderWeek } from './views/week.js?v=7';
 import { renderTasks } from './views/tasks.js';
 import { renderNotes } from './views/notes.js?v=7';
 import { renderFocus, isFocusTimerRunning } from './views/focus.js';
+import { renderMusic } from './views/music.js';
 import { renderStats } from './views/stats.js';
 import { renderSettings } from './views/settings.js';
 import { openPalette, openShortcuts } from './palette.js';
@@ -25,6 +26,7 @@ const NAV = [
   { id: 'tasks', label: 'Tasks', icon: 'tasks' },
   { id: 'notes', label: 'Notes', icon: 'note' },
   { id: 'focus', label: 'Focus', icon: 'timer' },
+  { id: 'music', label: 'Music', icon: 'music' },
   { id: 'stats', label: 'Insights', icon: 'chart' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
@@ -155,6 +157,7 @@ function render() {
     else if (view === 'tasks') renderTasks(viewRoot, state);
     else if (view === 'notes') renderNotes(viewRoot, state);
     else if (view === 'focus') renderFocus(viewRoot, state);
+    else if (view === 'music') renderMusic(viewRoot, state);
     else if (view === 'stats') renderStats(viewRoot, state);
     else renderSettings(viewRoot, state);
   } catch (err) {
@@ -165,6 +168,8 @@ function render() {
   if (lastView !== view) {
     viewRoot.scrollTop = 0;
     lastView = view;
+    // Only on navigation, so re-renders from edits never re-trigger the fade.
+    viewRoot.firstElementChild?.classList.add('view-enter');
   }
 }
 
@@ -272,6 +277,16 @@ function checkReminders() {
     }
   }
 }
+
+/* ------------------------------------------------------- install prompt */
+
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  window.__tempoInstallPrompt = event;
+});
+window.addEventListener('appinstalled', () => {
+  window.__tempoInstallPrompt = null;
+});
 
 /* ---------------------------------------------------------------- init */
 

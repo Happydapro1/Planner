@@ -2,6 +2,7 @@
 
 import * as store from '../store.js';
 import { icon, pageHead, toast, confirmDialog, beep } from '../ui.js';
+import { importIcsFile } from '../ics.js';
 import {
   dateKey, parseKey, timeInputValue, parseTimeValue, downloadFile, readFileText,
   esc, pad2, addDays, DAY_NAMES,
@@ -41,6 +42,8 @@ function buildIcs(state) {
     if (ev.repeat === 'weekly') {
       const delta = ((ev.weekday - today.getDay() + 7) % 7);
       startDate = addDays(today, delta);
+    } else if (ev.repeat === 'daily') {
+      startDate = new Date(today);
     } else {
       startDate = parseKey(ev.date);
     }
@@ -53,6 +56,8 @@ function buildIcs(state) {
     if (ev.repeat === 'weekly') {
       const codes = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
       lines.push(`RRULE:FREQ=WEEKLY;BYDAY=${codes[ev.weekday]}`);
+    } else if (ev.repeat === 'daily') {
+      lines.push('RRULE:FREQ=DAILY');
     }
     lines.push(`SUMMARY:${icsEscape(ev.title)}`);
     if (ev.location) lines.push(`LOCATION:${icsEscape(ev.location)}`);
@@ -219,6 +224,8 @@ export function renderSettings(root, state) {
             <button type="button" class="btn btn-sm" data-export>${icon('download')} Export JSON</button>
             <button type="button" class="btn btn-sm" data-import>${icon('upload')} Import JSON</button>
             <button type="button" class="btn btn-sm" data-ics>${icon('calendar')} Export .ics</button>
+            <button type="button" class="btn btn-sm" data-import-ics>${icon('upload')} Import .ics</button>
+            <button type="button" class="btn btn-sm" data-install>${icon('plus')} Install app</button>
             <button type="button" class="btn btn-sm" data-print-week>${icon('printer')} Print week</button>
             <input type="file" accept="application/json,.json" hidden data-import-input>
           </div>
@@ -460,6 +467,31 @@ function mount(root) {
     }
     downloadFile('tempo-calendar.ics', buildIcs(state), 'text/calendar');
     toast('Calendar file downloaded', { type: 'success' });
+  });
+
+  root.querySelector('[data-import-ics]')?.addEventListener('click', () => {
+    importIcsFile();
+  });
+
+  root.querySelector('[data-install]')?.addEventListener('click', async () => {
+    const prompt = window.__tempoInstallPrompt;
+    if (!prompt) {
+      toast('Open your browser menu and choose “Install app” or “Add to Home Screen”', {
+        type: 'info',
+        duration: 6500,
+      });
+      return;
+    }
+    prompt.prompt();
+    try {
+      const { outcome } = await prompt.userChoice;
+      window.__tempoInstallPrompt = null;
+      toast(outcome === 'accepted' ? 'Tempo installed' : 'Install dismissed', {
+        type: outcome === 'accepted' ? 'success' : 'info',
+      });
+    } catch {
+      window.__tempoInstallPrompt = null;
+    }
   });
 
   root.querySelector('[data-print-week]')?.addEventListener('click', () => {

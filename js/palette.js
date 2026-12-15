@@ -5,12 +5,14 @@ import { ICON, icon, openModal, toast } from './ui.js';
 import { openEventModal } from './event-modal.js';
 import { openTaskModal } from './task-modal.js';
 import { scheduleTask } from './schedule.js';
+import { importIcsFile } from './ics.js';
 import {
   dateKey, parseKey, addDays, startOfWeek, timeLabel, esc, clamp, snapMinutes,
   formatShortDate, downloadFile, DAY_SHORT,
 } from './util.js';
 
 function nextDateFor(event) {
+  if (event.repeat === 'daily') return new Date();
   if (event.repeat !== 'weekly') return parseKey(event.date) || new Date();
   const today = new Date();
   const delta = ((event.weekday - today.getDay() + 7) % 7);
@@ -36,6 +38,7 @@ function commands() {
     { id: 'tasks', icon: 'tasks', label: 'Go to tasks', hint: 'Task inbox', run: () => store.setUi({ view: 'tasks' }) },
     { id: 'notes', icon: 'note', label: 'Go to notes', hint: 'Daily journal', run: () => store.setUi({ view: 'notes' }) },
     { id: 'focus', icon: 'timer', label: 'Go to focus', hint: 'Start a deep work block', run: () => store.setUi({ view: 'focus' }) },
+    { id: 'music', icon: 'music', label: 'Go to music', hint: 'Lofi and study playlists', run: () => store.setUi({ view: 'music' }) },
     { id: 'stats', icon: 'chart', label: 'Go to insights', hint: 'Your week in numbers', run: () => store.setUi({ view: 'stats' }) },
     { id: 'today', icon: 'target', label: 'Jump to today', hint: 'Reset the planner to this week', run: () => {
       const s = store.get();
@@ -77,6 +80,7 @@ function commands() {
       downloadFile(`tempo-backup-${dateKey(new Date())}.json`, store.exportPayload(), 'application/json');
       toast('Backup downloaded', { type: 'success' });
     } },
+    { id: 'import-ics', icon: 'upload', label: 'Import calendar (.ics)', hint: 'Bring a timetable file into Tempo', run: () => importIcsFile() },
     { id: 'shortcuts', icon: 'command', label: 'Keyboard shortcuts', hint: 'See every shortcut', run: openShortcuts },
   ];
 }
@@ -93,7 +97,7 @@ function searchRecords(query) {
     results.push({
       icon: 'calendar',
       label: event.title,
-      hint: `${event.repeat === 'weekly' ? `Every ${DAY_SHORT[event.weekday]}` : formatShortDate(date)} · ${timeLabel(event.start, state.settings.hour24)}`,
+      hint: `${event.repeat === 'weekly' ? `Every ${DAY_SHORT[event.weekday]}` : event.repeat === 'daily' ? 'Every day' : formatShortDate(date)} · ${timeLabel(event.start, state.settings.hour24)}`,
       run: () => openEventModal({ event, date }),
     });
   }

@@ -312,15 +312,6 @@ export function renderFocus(root, state) {
             </div>
           </div>
 
-          <div class="card focus-tips">
-            <div class="card-head"><h2>Make it stick</h2></div>
-            <ul class="tips">
-              <li>${icon('target')} Pick one task before you start.</li>
-              <li>${icon('bell')} Mute notifications for the block.</li>
-              <li>${icon('coffee')} Take the break — it is part of the method.</li>
-              <li>${icon('calendar')} Time-block your focus sessions in the planner.</li>
-            </ul>
-          </div>
         </div>
       </div>
     </section>`;

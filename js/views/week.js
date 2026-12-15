@@ -2,7 +2,7 @@
 
 import * as store from '../store.js';
 import { icon, pageHead, toast } from '../ui.js';
-import { openEventModal } from '../event-modal.js?v=6';
+import { openEventModal } from '../event-modal.js?v=7';
 import { openTaskModal } from '../task-modal.js';
 import { scheduleTask } from '../schedule.js';
 import {
@@ -118,7 +118,11 @@ function eventMarkup(inst, settings) {
   const sizeClass = minutes <= 30 ? 'is-tiny' : minutes <= 45 ? 'is-short' : '';
   const category = store.categoryById(inst.event.catId);
   const linked = inst.event.taskId ? `<span class="ev-task" title="Linked task">${icon('tasks')}</span>` : '';
-  const repeat = inst.event.repeat === 'weekly' ? '<span class="ev-repeat" title="Repeats weekly">↻</span>' : '';
+  const repeat = inst.event.repeat === 'weekly'
+    ? '<span class="ev-repeat" title="Repeats weekly">↻</span>'
+    : inst.event.repeat === 'daily'
+      ? '<span class="ev-repeat" title="Repeats daily">↻</span>'
+      : '';
   return `
     <div class="ev ${sizeClass}" data-inst="${esc(inst.key)}" data-eid="${esc(inst.id)}"
       style="top:${top};height:${height};left:calc(${left}% + 3px);width:calc(${width}% - 6px);--cat:${color}"
@@ -255,6 +259,9 @@ export function renderWeek(root, state) {
   )} free`;
 
   const hours = (s.dayEnd - s.dayStart) / 60;
+  // Paper sizing follows the user's visible hours and slot size, scaled to fit one page.
+  const printHourH = Math.max(14, Math.min(72, Math.floor(560 / Math.max(0.5, hours))));
+  const printSlotH = printHourH / (60 / Number(s.slot || 30));
   const hourMarks = [];
   for (let h = Math.ceil(s.dayStart / 60); h * 60 <= s.dayEnd; h += 1) hourMarks.push(h * 60);
 
@@ -305,6 +312,7 @@ export function renderWeek(root, state) {
         </div>
         <div class="print-meta">
           <span>${esc(subtitle)}</span>
+          <span>${timeLabel(s.dayStart, hour24)}–${timeLabel(s.dayEnd, hour24)} · ${s.slot} min slots</span>
           <span>Printed ${esc(formatLongDate(new Date()))}</span>
         </div>
       </header>
@@ -365,7 +373,7 @@ export function renderWeek(root, state) {
               <div class="gutter-head"></div>
               <div class="day-heads">${dayHeads}</div>
             </div>
-            <div class="week-body" style="--hour-h:${HOUR_H}px;--hours:${hours};--slot-h:${HOUR_H / (60 / s.slot)}px">
+            <div class="week-body" style="--hour-h:${HOUR_H}px;--hours:${hours};--slot-h:${HOUR_H / (60 / s.slot)}px;--print-hour-h:${printHourH}px;--print-slot-h:${printSlotH.toFixed(2)}px">
               <div class="time-ruler">
                 ${hourMarks
                   .map(
@@ -664,14 +672,21 @@ function onDragEnd() {
     if (!ev) return;
     ev.start = target.start;
     ev.end = target.end;
-    if (ev.repeat === 'weekly') ev.weekday = target.date.getDay();
-    else {
+    if (ev.repeat === 'weekly' || ev.repeat === 'daily') {
+      ev.weekday = target.date.getDay();
+      ev.date = null;
+    } else {
       ev.date = dateKey(target.date);
       ev.weekday = target.date.getDay();
     }
   });
   const label = `${target.date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}, ${timeLabel(target.start, s.hour24)}–${timeLabel(target.end, s.hour24)}`;
-  toast(ds.inst.event.repeat === 'weekly' ? `Moved (all weeks): ${label}` : `Moved: ${label}`, {
+  const movedLabel = ds.inst.event.repeat === 'weekly'
+    ? 'Moved (all weeks)'
+    : ds.inst.event.repeat === 'daily'
+      ? 'Moved (every day)'
+      : 'Moved';
+  toast(`${movedLabel}: ${label}`, {
     type: 'success',
     action: { label: 'Undo', onClick: () => store.undo() },
   });

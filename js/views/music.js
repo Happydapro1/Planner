@@ -779,8 +779,9 @@ function tickSleep() {
     if (sleep.interval) clearInterval(sleep.interval);
     sleep.interval = null;
     sleep.endsAt = 0;
-    if (audio && !audio.paused) audio.pause();
-    toast('Sleep timer ended — music paused', { type: 'info' });
+    const wasPlaying = !!(audio && !audio.paused && !audio.ended);
+    if (wasPlaying) audio.pause();
+    toast(wasPlaying ? 'Sleep timer ended — music paused' : 'Sleep timer ended', { type: 'info' });
     paintPlayer();
     paintProgress();
     return;

@@ -365,6 +365,7 @@ kbd {
 }
 
 .topbar {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -375,6 +376,23 @@ kbd {
   background: color-mix(in srgb, var(--bg) 82%, transparent);
   backdrop-filter: blur(10px);
   z-index: 40;
+}
+/* Centred 750x58 top banner. Hidden when the bar is too narrow for it. */
+.topbar-ad {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 750px;
+  height: 58px;
+  pointer-events: none;
+}
+.topbar-ad .adsbygoogle { pointer-events: auto; }
+@media (max-width: 1540px) {
+  .topbar-ad { display: none; }
 }
 .topbar-spacer { flex: 1; }
 .topbar-group { display: flex; gap: 2px; margin-right: 4px; }

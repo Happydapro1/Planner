@@ -835,7 +835,7 @@ function syncMediaSession(track, playing) {
         if (audio) audio.currentTime = Math.max(0, audio.currentTime - 10);
       });
     }
-    const key = track ? `${trackKey(track)}|${queue.name}` : '';
+    const key = track ? `${trackKey(track)}|${track.title}|${queue.name}` : '';
     if (key !== mediaKey) {
       mediaKey = key;
       if (track && typeof MediaMetadata === 'function') {

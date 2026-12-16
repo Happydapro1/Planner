@@ -6,7 +6,7 @@ import { renderWeek } from './views/week.js?v=9';
 import { renderTasks } from './views/tasks.js';
 import { renderNotes } from './views/notes.js?v=7';
 import { renderFocus, isFocusTimerRunning } from './views/focus.js';
-import { renderMusic, toggleMusicPlayback } from './views/music.js?v=4';
+import { renderMusic, toggleMusicPlayback } from './views/music.js?v=5';
 import { renderStats } from './views/stats.js';
 import { renderSettings } from './views/settings.js';
 import { openPalette, openShortcuts } from './palette.js';

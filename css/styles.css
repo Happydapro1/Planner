@@ -2486,6 +2486,28 @@ kbd {
 .music-note span { flex: 1; min-width: 0; }
 .music-note.is-error { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
 
+.music-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.music-chips-label { font-size: 10.5px; color: var(--muted); }
+.music-chip {
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: border-color .12s var(--ease), background .12s var(--ease), color .12s var(--ease);
+}
+.music-chip:hover { border-color: var(--line-2); color: var(--text); }
+.music-chip.is-active {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .music-search-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .music-import-hint { font-size: 11px; color: var(--muted); }
 .music-import { display: flex; flex-direction: column; gap: 6px; border-radius: 11px; transition: box-shadow .14s var(--ease); }
@@ -2563,6 +2585,7 @@ kbd {
   border-radius: 11px;
   background: var(--panel-2);
 }
+.music-recent-tracks { max-height: 264px; }
 .music-track {
   display: flex;
   align-items: center;
@@ -2652,6 +2675,20 @@ kbd {
 .mp-play .ico { font-size: 17px; }
 .mp-toggle.is-on { color: var(--accent); background: var(--accent-soft); }
 .mp-rep-one { position: absolute; top: 1px; right: 2px; font-size: 8px; font-weight: 700; line-height: 1; }
+.mp-sleep-left {
+  position: absolute;
+  top: -1px;
+  right: -2px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
 .mp-progress { display: flex; align-items: center; gap: 7px; width: 100%; }
 .mp-time { flex: none; min-width: 28px; text-align: center; color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
 .mp-seek, .mp-volume {

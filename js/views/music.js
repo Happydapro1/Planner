@@ -8,13 +8,15 @@ const APP = 'TempoPlanner';
 const STORE_KEY = 'tempo.music.v1';
 const MAX_LIBRARY = 16;
 const MAX_IMPORT_MB = 150;
+const MAX_RECENT = 12;
+const SLEEP_STEPS = [15, 30, 45, 60];
 const DB_NAME = 'tempo-music-files';
 const DB_STORE = 'files';
 
 /* ------------------------------------------------------------- storage */
 
 function defaults() {
-  return { library: [], volume: 0.8, shuffle: false, repeat: 'off', query: '', activeId: '' };
+  return { library: [], volume: 0.8, shuffle: false, repeat: 'off', query: '', activeId: '', recent: [] };
 }
 
 function sanitize(parsed) {
@@ -33,6 +35,22 @@ function sanitize(parsed) {
           addedAt: Number(p.addedAt) || Date.now(),
         }))
     : [];
+  const recent = Array.isArray(parsed.recent)
+    ? parsed.recent
+        .filter((t) => t && t.id && t.title)
+        .slice(0, MAX_RECENT)
+        .map((t) => {
+          const track = {
+            id: String(t.id),
+            title: String(t.title),
+            artist: String(t.artist || 'Unknown artist'),
+            duration: Number(t.duration) || 0,
+            artwork: String(t.artwork || ''),
+          };
+          if (typeof t.fileId === 'string' && t.fileId) track.fileId = t.fileId;
+          return track;
+        })
+    : [];
   return {
     library,
     volume: typeof parsed.volume === 'number' && parsed.volume >= 0 && parsed.volume <= 1 ? parsed.volume : base.volume,
@@ -40,6 +58,7 @@ function sanitize(parsed) {
     repeat: ['off', 'all', 'one'].includes(parsed.repeat) ? parsed.repeat : 'off',
     query: typeof parsed.query === 'string' ? parsed.query : '',
     activeId: typeof parsed.activeId === 'string' ? parsed.activeId : '',
+    recent,
   };
 }
 
@@ -121,6 +140,9 @@ async function idbDelete(id) {
 
 let audio = null;
 let rootRef = null;
+const sleep = { endsAt: 0, interval: null };
+let mediaKey = '';
+let mediaHandlersSet = false;
 let seekDragging = false;
 let lastErrorTrack = '';
 
@@ -197,6 +219,10 @@ function importedTracks() {
 function fmtTime(sec) {
   const s = Math.max(0, Math.floor(Number(sec) || 0));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function trackKey(track) {
+  return track && track.fileId ? `local:${track.fileId}` : String((track && track.id) || '');
 }
 
 function inLibrary(id) {
@@ -279,6 +305,7 @@ function loadImported() {
       }
       paintImported();
       paintTracks();
+      paintRecent();
     })();
   }
   return importedPromise;
@@ -370,6 +397,10 @@ async function renameImported(id) {
   queue.tracks.forEach((t) => {
     if (t.fileId === id) t.title = name;
   });
+  mem.recent.forEach((t) => {
+    if (t.fileId === id) t.title = name;
+  });
+  saveMem();
   try {
     await idbPut({ id, name, size: item.size, duration: item.duration, addedAt: item.addedAt, blob: fileBlobs.get(id) });
   } catch {
@@ -395,20 +426,19 @@ async function removeImported(id) {
   } catch {
     /* ignore */
   }
-  if (queue.playlistId === 'imported') {
-    const curTrack = queue.index >= 0 ? queue.tracks[queue.index] : null;
-    if (curTrack && curTrack.fileId === id) {
+  mem.recent = mem.recent.filter((t) => t.fileId !== id);
+  saveMem();
+  const qIdx = queue.tracks.findIndex((t) => t.fileId === id);
+  if (qIdx >= 0) {
+    if (qIdx === queue.index) {
       queue.playlistId = '';
       queue.name = '';
       queue.tracks = [];
       queue.index = -1;
       stopPlayback();
     } else {
-      const qIdx = queue.tracks.findIndex((t) => t.fileId === id);
-      if (qIdx >= 0) {
-        queue.tracks.splice(qIdx, 1);
-        if (qIdx < queue.index) queue.index -= 1;
-      }
+      queue.tracks.splice(qIdx, 1);
+      if (qIdx < queue.index) queue.index -= 1;
     }
   }
   paintImported();
@@ -466,6 +496,31 @@ function onEnded() {
   nextTrack();
 }
 
+function recentTracks() {
+  return mem.recent.filter((t) => !t.fileId || fileBlobs.has(t.fileId));
+}
+
+function rememberPlayed(track) {
+  if (!track || !track.id) return;
+  const entry = {
+    id: String(track.id),
+    title: track.title,
+    artist: track.artist,
+    duration: track.duration || 0,
+    artwork: track.artwork || '',
+  };
+  if (track.fileId) entry.fileId = track.fileId;
+  const key = trackKey(entry);
+  mem.recent = [entry, ...mem.recent.filter((t) => trackKey(t) !== key)].slice(0, MAX_RECENT);
+  saveMem();
+}
+
+function playRecent(index) {
+  const tracks = recentTracks();
+  if (!tracks[index]) return;
+  playFrom({ id: 'recent', title: 'Recently played' }, tracks, index);
+}
+
 function playIndex(i) {
   const track = queue.tracks[i];
   if (!track) return;
@@ -475,6 +530,7 @@ function playIndex(i) {
     return;
   }
   queue.index = i;
+  rememberPlayed(track);
   const a = ensureAudio();
   a.src = src;
   a.volume = mem.volume;
@@ -691,6 +747,113 @@ async function runSearch(raw) {
   paintSearch();
 }
 
+/* -------------------------------------------------- sleep timer & media keys */
+
+function sleepRemainingMin() {
+  return sleep.endsAt ? Math.max(1, Math.ceil((sleep.endsAt - Date.now()) / 60000)) : 0;
+}
+
+function updateSleepLabel() {
+  const root = rootRef;
+  if (!root || !root.isConnected) return;
+  const btn = root.querySelector('[data-mp-sleep]');
+  if (!btn) return;
+  const active = sleep.endsAt > 0;
+  const left = active ? sleepRemainingMin() : 0;
+  const label = active ? `Sleep timer: ${left} min left` : 'Sleep timer: off';
+  btn.classList.toggle('is-on', active);
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
+  const badge = btn.querySelector('.mp-sleep-left');
+  if (active) {
+    if (badge) badge.textContent = `${left}m`;
+    else btn.insertAdjacentHTML('beforeend', `<b class="mp-sleep-left">${left}m</b>`);
+  } else if (badge) {
+    badge.remove();
+  }
+}
+
+function tickSleep() {
+  if (!sleep.endsAt) return;
+  if (Date.now() >= sleep.endsAt) {
+    if (sleep.interval) clearInterval(sleep.interval);
+    sleep.interval = null;
+    sleep.endsAt = 0;
+    if (audio && !audio.paused) audio.pause();
+    toast('Sleep timer ended — music paused', { type: 'info' });
+    paintPlayer();
+    paintProgress();
+    return;
+  }
+  updateSleepLabel();
+}
+
+function setSleep(minutes) {
+  if (sleep.interval) clearInterval(sleep.interval);
+  sleep.interval = null;
+  sleep.endsAt = minutes > 0 ? Date.now() + minutes * 60000 : 0;
+  if (sleep.endsAt) sleep.interval = setInterval(tickSleep, 1000);
+  updateSleepLabel();
+}
+
+function cycleSleep() {
+  const left = sleep.endsAt ? (sleep.endsAt - Date.now()) / 60000 : 0;
+  const next = !sleep.endsAt ? SLEEP_STEPS[0] : (SLEEP_STEPS.find((m) => m > left + 0.05) ?? 0);
+  setSleep(next);
+  toast(next ? `Sleep timer set for ${next} minutes` : 'Sleep timer off', { type: 'info' });
+}
+
+function syncMediaSession(track, playing) {
+  if (!('mediaSession' in navigator)) return;
+  try {
+    const ms = navigator.mediaSession;
+    if (!mediaHandlersSet) {
+      mediaHandlersSet = true;
+      const set = (name, fn) => {
+        try {
+          ms.setActionHandler(name, fn);
+        } catch {
+          /* this browser does not support the action */
+        }
+      };
+      set('play', () => {
+        if (audio && audio.paused) togglePlay();
+      });
+      set('pause', () => {
+        if (audio && !audio.paused) audio.pause();
+      });
+      set('previoustrack', () => prevTrack());
+      set('nexttrack', () => nextTrack());
+      set('seekto', (d) => {
+        if (audio && d && typeof d.seekTime === 'number') audio.currentTime = d.seekTime;
+      });
+      set('seekforward', () => {
+        if (audio && isFinite(audio.duration)) audio.currentTime = Math.min(audio.duration, audio.currentTime + 10);
+      });
+      set('seekbackward', () => {
+        if (audio) audio.currentTime = Math.max(0, audio.currentTime - 10);
+      });
+    }
+    const key = track ? `${trackKey(track)}|${queue.name}` : '';
+    if (key !== mediaKey) {
+      mediaKey = key;
+      if (track && typeof MediaMetadata === 'function') {
+        ms.metadata = new MediaMetadata({
+          title: track.title,
+          artist: track.artist,
+          album: queue.name || 'Tempo',
+          artwork: track.artwork ? [{ src: track.artwork, sizes: '480x480' }] : [],
+        });
+      } else if (!track) {
+        ms.metadata = null;
+      }
+    }
+    ms.playbackState = track ? (playing ? 'playing' : 'paused') : 'none';
+  } catch {
+    /* media keys are a nice-to-have */
+  }
+}
+
 /* ----------------------------------------------------------- rendering */
 
 function bindImgFallback(container) {
@@ -803,6 +966,41 @@ function paintImported() {
     </div>`;
 }
 
+function paintRecent() {
+  const root = rootRef;
+  if (!root || !root.isConnected) return;
+  const section = root.querySelector('[data-recent-section]');
+  const list = root.querySelector('[data-recent]');
+  const countEl = root.querySelector('[data-recent-count]');
+  if (!section || !list) return;
+  const tracks = recentTracks();
+  if (countEl) countEl.textContent = tracks.length ? `${tracks.length} song${tracks.length === 1 ? '' : 's'}` : '';
+  section.hidden = !tracks.length;
+  if (!tracks.length) {
+    list.innerHTML = '';
+    return;
+  }
+  const curTrack = queue.index >= 0 ? queue.tracks[queue.index] : null;
+  const curKey = curTrack ? trackKey(curTrack) : '';
+  const playing = !!(audio && !audio.paused && !audio.ended);
+  list.innerHTML = tracks
+    .map((t, i) => {
+      const current = curKey === trackKey(t);
+      return `
+        <button type="button" class="music-track ${current ? 'is-current' : ''} ${current && playing ? 'is-playing' : ''}" data-recent-play="${i}" role="listitem" title="Play ${esc(t.title)}">
+          <span class="mt-num">${current ? '<span class="mt-eq" aria-hidden="true"><i></i><i></i><i></i></span>' : i + 1}</span>
+          <span class="mt-art">${t.artwork ? `<img class="mt-img" src="${esc(t.artwork)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : icon('music')}</span>
+          <span class="mt-info">
+            <span class="mt-title">${esc(t.title)}</span>
+            <span class="mt-artist">${esc(t.artist)}</span>
+          </span>
+          <span class="mt-dur">${t.duration ? fmtTime(t.duration) : ''}</span>
+        </button>`;
+    })
+    .join('');
+  bindImgFallback(list);
+}
+
 function paintPanel() {
   const root = rootRef;
   if (!root || !root.isConnected) return;
@@ -889,6 +1087,9 @@ function paintPlayer() {
     artEl.classList.toggle('has-art', !!(track && track.artwork));
   }
   bar.classList.toggle('is-live', !!track);
+  syncMediaSession(track, playing);
+  updateSleepLabel();
+  paintRecent();
   const playBtn = bar.querySelector('[data-mp-play]');
   if (playBtn) {
     playBtn.innerHTML = playing ? icon('pause') : icon('play');
@@ -1013,6 +1214,20 @@ export function renderMusic(root, state) {
           <input class="input music-search-input" type="search" data-search-input placeholder="Search lofi, study beats, chillhop…" value="${esc(mem.query)}" autocomplete="off" aria-label="Search playlists">
           <button type="submit" class="btn btn-primary btn-sm">Search</button>
         </form>
+        <div class="music-chips" aria-label="Suggested searches">
+          <span class="music-chips-label">Try</span>
+          ${[
+            ['lofi', 'Lofi'],
+            ['study', 'Study'],
+            ['chillhop', 'Chillhop'],
+            ['jazz', 'Jazz'],
+            ['piano', 'Piano'],
+            ['ambient', 'Ambient'],
+            ['nature', 'Nature'],
+          ]
+            .map(([q, label]) => `<button type="button" class="music-chip ${mem.query.trim().toLowerCase() === q ? 'is-active' : ''}" data-chip="${q}">${label}</button>`)
+            .join('')}
+        </div>
         <div class="music-search-foot">
           <button type="button" class="btn btn-sm" data-import-btn>${icon('upload')} <span data-import-label>Import MP3</span></button>
           <span class="music-import-hint">Your MP3s stay on this device. You can also drop MP3 files on the list below.</span>
@@ -1033,6 +1248,14 @@ export function renderMusic(root, state) {
           <h2>Your library <span class="music-count" data-library-count></span></h2>
         </div>
         <div class="music-cards" data-library></div>
+      </section>
+
+      <section class="music-section" data-recent-section hidden>
+        <div class="music-section-head">
+          <h2>Recently played <span class="music-count" data-recent-count></span></h2>
+          <button type="button" class="btn btn-sm btn-ghost" data-recent-clear>${icon('x')} Clear</button>
+        </div>
+        <div class="music-tracks music-recent-tracks" data-recent role="list"></div>
       </section>
 
       <section class="music-section">
@@ -1059,6 +1282,7 @@ export function renderMusic(root, state) {
             <button type="button" class="mp-play" data-mp-play title="Play" aria-label="Play">${icon('play')}</button>
             <button type="button" class="icon-btn" data-mp-next title="Next song" aria-label="Next song">${icon('skipForward')}</button>
             <button type="button" class="icon-btn mp-toggle" data-mp-repeat title="Repeat: off" aria-label="Repeat">${icon('repeat')}</button>
+            <button type="button" class="icon-btn mp-toggle mp-sleep" data-mp-sleep title="Sleep timer: off" aria-label="Sleep timer: off">${icon('moon')}</button>
           </div>
           <div class="mp-progress">
             <span class="mp-time" data-mp-cur>0:00</span>
@@ -1087,7 +1311,18 @@ function mount(root) {
   const input = root.querySelector('[data-search-input]');
   form?.addEventListener('submit', (e) => {
     e.preventDefault();
-    runSearch(input ? input.value : '');
+    const q = input ? input.value : '';
+    root.querySelectorAll('[data-chip]').forEach((c) => c.classList.toggle('is-active', c.dataset.chip === q.trim().toLowerCase()));
+    runSearch(q);
+  });
+
+  root.querySelectorAll('[data-chip]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const q = chip.dataset.chip || '';
+      if (input) input.value = q;
+      root.querySelectorAll('[data-chip]').forEach((c) => c.classList.toggle('is-active', c === chip));
+      runSearch(q);
+    });
   });
 
   root.querySelector('[data-search-close]')?.addEventListener('click', () => {
@@ -1131,6 +1366,17 @@ function mount(root) {
       const p = findPlaylist(open.dataset.open);
       if (p) openPlaylist(p, 'library');
     }
+  });
+
+  root.querySelector('[data-recent]')?.addEventListener('click', (e) => {
+    const play = e.target.closest('[data-recent-play]');
+    if (play) playRecent(Number(play.dataset.recentPlay));
+  });
+  root.querySelector('[data-recent-clear]')?.addEventListener('click', () => {
+    mem.recent = [];
+    saveMem();
+    paintRecent();
+    toast('Recently played cleared', { type: 'info' });
   });
 
   // Imported MP3 files
@@ -1250,6 +1496,8 @@ function mount(root) {
       mem.repeat = mem.repeat === 'off' ? 'all' : mem.repeat === 'all' ? 'one' : 'off';
       saveMem();
       paintPlayer();
+    } else if (e.target.closest('[data-mp-sleep]')) {
+      cycleSleep();
     }
   });
 

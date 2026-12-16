@@ -2845,7 +2845,8 @@ body, .sidebar, .topbar, .card, .sidebar-card, .sidebar-today {
 .print-head { display: none; }
 
 @media print {
-  @page { size: A4 landscape; margin: 11mm; }
+  /* Zero page margin stops browsers from printing their own headers and footers. */
+  @page { size: A4 landscape; margin: 0; }
 
   :root, [data-theme="dark"], [data-theme="light"] {
     --bg: #fff;
@@ -2872,6 +2873,7 @@ body, .sidebar, .topbar, .card, .sidebar-card, .sidebar-today {
   .app, .main { display: block; height: auto; min-height: 0; }
   .view, .view.is-fill { display: block; padding: 0; overflow: visible; }
   .view.is-fill > .page, .page, .page-week { display: block; height: auto; overflow: visible; }
+  .page-week { padding: 11mm; }
 
   /* Motion never applies on paper: a view caught mid-fade must still print. */
   .view-enter, .bar-fill { animation: none !important; }

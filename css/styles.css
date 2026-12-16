@@ -838,6 +838,8 @@ kbd {
   white-space: nowrap;
   transform: translateY(-2px);
 }
+.hour-label.is-first { transform: translateY(0); }
+.hour-label.is-last { transform: translateY(-100%); }
 
 .grid-body {
   flex: 1;
@@ -847,22 +849,14 @@ kbd {
   min-width: calc(var(--days, 7) * 100px);
   height: calc(var(--hour-h, 56px) * var(--hours, 17));
 }
+.grid-lines { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.grid-line { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--line); }
+.grid-line.is-hour { border-top-color: var(--line-2); }
 .day-col {
   position: relative;
   min-width: 0;
   height: 100%;
   border-left: 1px solid var(--line);
-  background-image:
-    repeating-linear-gradient(to bottom,
-      transparent 0,
-      transparent calc(var(--hour-h, 56px) - 1px),
-      var(--line-2) calc(var(--hour-h, 56px) - 1px),
-      var(--line-2) var(--hour-h, 56px)),
-    repeating-linear-gradient(to bottom,
-      transparent 0,
-      transparent calc(var(--slot-h, 28px) - 1px),
-      var(--line) calc(var(--slot-h, 28px) - 1px),
-      var(--line) var(--slot-h, 28px));
   cursor: crosshair;
 }
 .day-col.is-today { background-color: color-mix(in srgb, var(--accent) 5%, transparent); }
@@ -2474,29 +2468,15 @@ kbd {
 .music-note span { flex: 1; min-width: 0; }
 .music-note.is-error { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
 
+.music-search-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.music-import-hint { font-size: 11px; color: var(--muted); }
 .music-import { display: flex; flex-direction: column; gap: 6px; border-radius: 11px; transition: box-shadow .14s var(--ease); }
-.music-import.is-dragover .music-drop,
+.music-import.is-dragover .music-note,
 .music-import.is-dragover .music-file-list {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 9%, var(--panel));
 }
-.music-drop {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  width: 100%;
-  padding: 14px;
-  border: 1px dashed var(--line-2);
-  border-radius: 11px;
-  background: var(--panel);
-  color: var(--text-2);
-  text-align: left;
-  transition: border-color .14s var(--ease), background .14s var(--ease);
-}
-.music-drop:hover { border-color: var(--accent); }
-.music-drop > .ico { flex: none; font-size: 20px; color: var(--accent); }
-.music-drop-title { display: block; font-size: 12.5px; font-weight: 650; color: var(--text); }
-.music-drop-sub { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+.music-import .music-note { padding: 10px 12px; }
 .music-file-list {
   display: flex;
   flex-direction: column;
@@ -2925,7 +2905,7 @@ body, .sidebar, .topbar, .card, .sidebar-card, .sidebar-today {
   }
   .week-scroll { flex: none; overflow: visible; max-height: none; }
   .week-head { position: static; background: #fff; border-bottom: 1px solid var(--line-2); }
-  .gutter-head { width: 15mm; border-right: 1px solid var(--line); }
+  .gutter-head { width: 16mm; border-right: 1px solid var(--line); }
   .day-head { padding: 4px 7px 5px; background: none; }
   .day-head:hover { background: none; }
   .day-head-name { font-size: 7pt; letter-spacing: .1em; }
@@ -2938,8 +2918,10 @@ body, .sidebar, .topbar, .card, .sidebar-card, .sidebar-today {
 
   /* Hour and slot heights come from the planner's own time settings (see week.js). */
   .week-body { --hour-h: var(--print-hour-h, 32px) !important; --slot-h: var(--print-slot-h, 16px) !important; break-inside: avoid; }
-  .time-ruler { position: relative; left: auto; z-index: auto; width: 15mm; background: #fff; }
-  .hour-label { background: #fff; font-size: 6.8pt; padding: 0 3px; }
+  .time-ruler { position: relative; left: auto; z-index: auto; width: 16mm; background: #fff; }
+  .hour-label { background: #fff; font-size: 7.6pt; line-height: 1.2; color: var(--text-2); padding: 0 3px; }
+  .grid-line { border-top-color: #c9ced6; }
+  .grid-line.is-hour { border-top-color: #9aa1ad; }
   .grid-body { break-inside: avoid; }
   .day-col { background-color: #fff; break-inside: avoid; }
   .day-col.is-today { background-color: #fff; }

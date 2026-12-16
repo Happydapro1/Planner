@@ -2,11 +2,11 @@
 
 import * as store from './store.js';
 import { ICON, icon, toast, beep } from './ui.js';
-import { renderWeek } from './views/week.js?v=8';
+import { renderWeek } from './views/week.js?v=9';
 import { renderTasks } from './views/tasks.js';
 import { renderNotes } from './views/notes.js?v=7';
 import { renderFocus, isFocusTimerRunning } from './views/focus.js';
-import { renderMusic, toggleMusicPlayback } from './views/music.js';
+import { renderMusic, toggleMusicPlayback } from './views/music.js?v=2';
 import { renderStats } from './views/stats.js';
 import { renderSettings } from './views/settings.js';
 import { openPalette, openShortcuts } from './palette.js';

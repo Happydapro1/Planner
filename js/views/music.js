@@ -775,14 +775,7 @@ function paintImported() {
   }
   if (!zone) return;
   if (!imported.length) {
-    zone.innerHTML = `
-      <button type="button" class="music-drop" data-import-open>
-        ${icon('upload')}
-        <span class="music-drop-text">
-          <strong class="music-drop-title">Import MP3 files</strong>
-          <span class="music-drop-sub">Click here or drop MP3 files here. They stay on this device.</span>
-        </span>
-      </button>`;
+    zone.innerHTML = `<div class="music-note">${icon('upload')}<span>No MP3s yet. Press <strong>Import MP3</strong> above, or drop MP3 files here.</span></div>`;
     return;
   }
   const curTrack = queue.index >= 0 ? queue.tracks[queue.index] : null;
@@ -1020,6 +1013,11 @@ export function renderMusic(root, state) {
           <input class="input music-search-input" type="search" data-search-input placeholder="Search lofi, study beats, chillhop…" value="${esc(mem.query)}" autocomplete="off" aria-label="Search playlists">
           <button type="submit" class="btn btn-primary btn-sm">Search</button>
         </form>
+        <div class="music-search-foot">
+          <button type="button" class="btn btn-sm" data-import-btn>${icon('upload')} <span data-import-label>Import MP3</span></button>
+          <span class="music-import-hint">Your MP3s stay on this device. You can also drop MP3 files on the list below.</span>
+          <input type="file" accept=".mp3,audio/mpeg" multiple hidden data-import-input>
+        </div>
       </div>
 
       <section class="music-section" data-search-section hidden>
@@ -1040,8 +1038,6 @@ export function renderMusic(root, state) {
       <section class="music-section">
         <div class="music-section-head">
           <h2>Your MP3s <span class="music-count" data-imported-count></span></h2>
-          <button type="button" class="btn btn-sm" data-import-btn>${icon('upload')} <span data-import-label>Import MP3</span></button>
-          <input type="file" accept=".mp3,audio/mpeg" multiple hidden data-import-input>
         </div>
         <div class="music-import" data-import-zone></div>
       </section>
@@ -1147,10 +1143,6 @@ function mount(root) {
   });
   const zone = root.querySelector('[data-import-zone]');
   zone?.addEventListener('click', (e) => {
-    if (e.target.closest('[data-import-open]')) {
-      importInput?.click();
-      return;
-    }
     const play = e.target.closest('[data-file-play]');
     if (play) {
       playImported(play.dataset.filePlay);

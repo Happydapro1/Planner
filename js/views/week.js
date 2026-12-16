@@ -264,6 +264,14 @@ export function renderWeek(root, state) {
   const printSlotH = printHourH / (60 / Number(s.slot || 30));
   const hourMarks = [];
   for (let h = Math.ceil(s.dayStart / 60); h * 60 <= s.dayEnd; h += 1) hourMarks.push(h * 60);
+  if (!hourMarks.length || hourMarks[0] > s.dayStart) hourMarks.unshift(s.dayStart);
+  if (hourMarks[hourMarks.length - 1] < s.dayEnd) hourMarks.push(s.dayEnd);
+  // Real line elements keep slot spacing even when printed.
+  const slotStep = Math.max(1, Number(s.slot) || 30);
+  const gridLines = [];
+  for (let k = 1, m = s.dayStart + slotStep; m < s.dayEnd; k += 1, m += slotStep) {
+    gridLines.push(`<div class="grid-line ${m % 60 === 0 ? 'is-hour' : ''}" style="top:calc(var(--slot-h) * ${k})"></div>`);
+  }
 
   const dayHeads = dates
     .map((d) => {
@@ -366,11 +374,14 @@ export function renderWeek(root, state) {
                 ${hourMarks
                   .map(
                     (m) =>
-                      `<div class="hour-label" style="--h:${(m - s.dayStart) / 60}">${timeLabel(m, hour24)}</div>`,
+                      `<div class="hour-label${m === s.dayStart ? ' is-first' : ''}${m === s.dayEnd ? ' is-last' : ''}" style="--h:${(m - s.dayStart) / 60}">${timeLabel(m, hour24)}</div>`,
                   )
                   .join('')}
               </div>
-              <div class="grid-body" style="--days:${dates.length}">${columns}</div>
+              <div class="grid-body" style="--days:${dates.length}">
+                <div class="grid-lines" aria-hidden="true">${gridLines.join('')}</div>
+                ${columns}
+              </div>
             </div>
           </div>
         </div>

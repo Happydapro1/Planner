@@ -895,7 +895,9 @@ function paintChips() {
   const q = String(input ? input.value : '').trim().toLowerCase();
   const ran = search.query.trim().toLowerCase();
   root.querySelectorAll('[data-chip]').forEach((chip) => {
-    chip.classList.toggle('is-active', search.ran && chip.dataset.chip === q && chip.dataset.chip === ran);
+    const active = search.ran && chip.dataset.chip === q && chip.dataset.chip === ran;
+    chip.classList.toggle('is-active', active);
+    chip.setAttribute('aria-pressed', active ? 'true' : 'false');
   });
 }
 
@@ -1238,7 +1240,7 @@ export function renderMusic(root, state) {
             ['ambient', 'Ambient'],
             ['nature', 'Nature'],
           ]
-            .map(([q, label]) => `<button type="button" class="music-chip" data-chip="${q}">${label}</button>`)
+            .map(([q, label]) => `<button type="button" class="music-chip" data-chip="${q}" aria-pressed="false">${label}</button>`)
             .join('')}
         </div>
         <div class="music-search-foot">

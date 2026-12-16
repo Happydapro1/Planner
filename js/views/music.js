@@ -888,6 +888,17 @@ function playlistCard(p, source) {
     </article>`;
 }
 
+function paintChips() {
+  const root = rootRef;
+  if (!root || !root.isConnected) return;
+  const input = root.querySelector('[data-search-input]');
+  const q = String(input ? input.value : '').trim().toLowerCase();
+  const ran = search.query.trim().toLowerCase();
+  root.querySelectorAll('[data-chip]').forEach((chip) => {
+    chip.classList.toggle('is-active', search.ran && chip.dataset.chip === q && chip.dataset.chip === ran);
+  });
+}
+
 function paintSearch() {
   const root = rootRef;
   if (!root || !root.isConnected) return;
@@ -895,6 +906,7 @@ function paintSearch() {
   const resultsEl = root.querySelector('[data-search-results]');
   if (!section || !resultsEl) return;
   section.hidden = !search.ran;
+  paintChips();
   if (!search.ran) return;
   const title = root.querySelector('[data-search-title]');
   if (title) title.textContent = `Results for “${search.query}”`;
@@ -1226,7 +1238,7 @@ export function renderMusic(root, state) {
             ['ambient', 'Ambient'],
             ['nature', 'Nature'],
           ]
-            .map(([q, label]) => `<button type="button" class="music-chip ${mem.query.trim().toLowerCase() === q ? 'is-active' : ''}" data-chip="${q}">${label}</button>`)
+            .map(([q, label]) => `<button type="button" class="music-chip" data-chip="${q}">${label}</button>`)
             .join('')}
         </div>
         <div class="music-search-foot">
@@ -1312,16 +1324,15 @@ function mount(root) {
   const input = root.querySelector('[data-search-input]');
   form?.addEventListener('submit', (e) => {
     e.preventDefault();
-    const q = input ? input.value : '';
-    root.querySelectorAll('[data-chip]').forEach((c) => c.classList.toggle('is-active', c.dataset.chip === q.trim().toLowerCase()));
-    runSearch(q);
+    runSearch(input ? input.value : '');
   });
+
+  input?.addEventListener('input', paintChips);
 
   root.querySelectorAll('[data-chip]').forEach((chip) => {
     chip.addEventListener('click', () => {
       const q = chip.dataset.chip || '';
       if (input) input.value = q;
-      root.querySelectorAll('[data-chip]').forEach((c) => c.classList.toggle('is-active', c === chip));
       runSearch(q);
     });
   });

@@ -1,17 +1,17 @@
 /* App shell: navigation, topbar, shortcuts and reminder engine. */
 
-import * as store from './store.js?v=2';
+import * as store from './store.js?v=3';
 import { ICON, icon, toast, beep } from './ui.js';
-import { renderWeek } from './views/week.js?v=10';
-import { renderTasks } from './views/tasks.js?v=2';
-import { renderNotes } from './views/notes.js?v=8';
-import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=2';
+import { renderWeek } from './views/week.js?v=11';
+import { renderTasks } from './views/tasks.js?v=3';
+import { renderNotes } from './views/notes.js?v=9';
+import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=3';
 import { renderMusic, toggleMusicPlayback } from './views/music.js?v=8';
-import { renderStats } from './views/stats.js?v=2';
-import { renderSettings } from './views/settings.js?v=2';
-import { openPalette, openShortcuts } from './palette.js?v=2';
-import { openEventModal } from './event-modal.js?v=8';
-import { openTaskModal } from './task-modal.js?v=2';
+import { renderStats } from './views/stats.js?v=3';
+import { renderSettings } from './views/settings.js?v=3';
+import { openPalette, openShortcuts } from './palette.js?v=3';
+import { openEventModal } from './event-modal.js?v=9';
+import { openTaskModal } from './task-modal.js?v=3';
 import {
   dateKey, parseKey, addDays, startOfWeek, weekDates, durationLabel, clamp,
   snapMinutes, greeting, DAY_SHORT, timeLabel, formatLongDate,
@@ -40,7 +40,6 @@ function applyTheme(state) {
     : s.theme;
   document.documentElement.dataset.theme = resolved;
   document.documentElement.dataset.accent = s.accent;
-  document.documentElement.dataset.density = s.compact ? 'compact' : 'comfortable';
   document.documentElement.dataset.motion = s.reduceMotion ? 'off' : 'on';
   document.documentElement.style.setProperty('--accent', store.COLORS[s.accent] || store.COLORS.indigo);
   const meta = document.querySelector('meta[name="theme-color"]');
@@ -373,6 +372,11 @@ setInterval(checkDayRollover, 30000);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) checkDayRollover();
 });
+
+const startView = store.get().settings.startView;
+if (startView && startView !== 'last' && ['week', 'tasks', 'notes', 'focus', 'music', 'stats', 'settings'].includes(startView)) {
+  store.setUi({ view: startView });
+}
 
 store.subscribe(render);
 render();

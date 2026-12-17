@@ -1,9 +1,9 @@
 /* Task inbox with filters, grouping and time-blocking actions. */
 
-import * as store from '../store.js?v=2';
+import * as store from '../store.js?v=3';
 import { icon, pageHead, toast, confirmDialog } from '../ui.js';
-import { openTaskModal } from '../task-modal.js?v=2';
-import { scheduleTask, unscheduleTask } from '../schedule.js?v=2';
+import { openTaskModal } from '../task-modal.js?v=3';
+import { scheduleTask, unscheduleTask } from '../schedule.js?v=3';
 import {
   dateKey, parseKey, diffDays, esc, durationLabel, formatShortDate, pluralize, pct,
 } from '../util.js';

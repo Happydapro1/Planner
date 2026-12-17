@@ -44,11 +44,42 @@ const BASE_SETTINGS = {
   breakMins: 5,
   longBreakMins: 15,
   showNowLine: true,
-  compact: false,
   reduceMotion: false,
   defaultCatId: '',
   defaultReminder: 10,
+  startView: 'last',
+  defaultEventRepeat: 'weekly',
+  scrollToNow: false,
+  defaultTaskCatId: '',
+  defaultTaskPriority: 1,
+  defaultTaskMins: 60,
+  autoStartBreaks: false,
+  autoStartFocus: false,
+  defaultFocusCatId: '',
 };
+
+function cleanSettings(raw) {
+  const merged = { ...BASE_SETTINGS, ...(raw || {}) };
+  delete merged.compact;
+  if (!['last', 'week', 'tasks', 'notes', 'focus', 'music', 'stats', 'settings'].includes(merged.startView)) {
+    merged.startView = 'last';
+  }
+  if (!['weekly', 'daily', 'once'].includes(merged.defaultEventRepeat)) {
+    merged.defaultEventRepeat = 'weekly';
+  }
+  merged.scrollToNow = !!merged.scrollToNow;
+  merged.autoStartBreaks = !!merged.autoStartBreaks;
+  merged.autoStartFocus = !!merged.autoStartFocus;
+  merged.defaultTaskPriority = [0, 1, 2].includes(Number(merged.defaultTaskPriority))
+    ? Number(merged.defaultTaskPriority)
+    : 1;
+  merged.defaultTaskMins = [15, 30, 45, 60, 90, 120].includes(Number(merged.defaultTaskMins))
+    ? Number(merged.defaultTaskMins)
+    : 60;
+  if (typeof merged.defaultTaskCatId !== 'string') merged.defaultTaskCatId = '';
+  if (typeof merged.defaultFocusCatId !== 'string') merged.defaultFocusCatId = '';
+  return merged;
+}
 
 function baseUi() {
   return {
@@ -214,7 +245,7 @@ function load() {
     return {
       ...defaultState(false),
       ...saved,
-      settings: { ...BASE_SETTINGS, ...(saved.settings || {}) },
+      settings: cleanSettings(saved.settings),
       ui: { ...baseUi(), ...(saved.ui || {}) },
       events: normalizeEvents(saved.events),
       tasks: Array.isArray(saved.tasks) ? saved.tasks : [],
@@ -328,7 +359,7 @@ export function redo() {
 export function replaceAll(data) {
   const next = {
     ...defaultState(false),
-    settings: { ...BASE_SETTINGS, ...(data.settings || {}) },
+    settings: cleanSettings(data.settings),
     ui: { ...baseUi(), ...(data.ui || {}) },
     events: normalizeEvents(data.events),
     tasks: Array.isArray(data.tasks) ? data.tasks : [],

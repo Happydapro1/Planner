@@ -1,10 +1,10 @@
 /* Week / day timetable grid and agenda view. */
 
-import * as store from '../store.js?v=2';
+import * as store from '../store.js?v=3';
 import { icon, pageHead, toast } from '../ui.js';
-import { openEventModal } from '../event-modal.js?v=8';
-import { openTaskModal } from '../task-modal.js?v=2';
-import { scheduleTask } from '../schedule.js?v=2';
+import { openEventModal } from '../event-modal.js?v=9';
+import { openTaskModal } from '../task-modal.js?v=3';
+import { scheduleTask } from '../schedule.js?v=3';
 import {
   uid, dateKey, parseKey, addDays, startOfWeek, timeLabel, durationLabel, esc, formatRange,
   isToday, clamp, snapMinutes, greeting, formatLongDate, DAY_SHORT, DAY_NAMES,
@@ -492,7 +492,13 @@ function mount(root, state, dates) {
   requestAnimationFrame(() => {
     if (!scrollEl) return;
     if (restore == null) {
-      const target = ((Math.max(s.dayStart, 8 * 60) - s.dayStart) / 60) * HOUR_H - 18;
+      const now = new Date();
+      const nowMin = now.getHours() * 60 + now.getMinutes();
+      const todayVisible = dates.some((d) => isToday(d));
+      const anchor = s.scrollToNow && todayVisible && nowMin >= s.dayStart && nowMin <= s.dayEnd
+        ? Math.max(s.dayStart, nowMin - 60)
+        : Math.max(s.dayStart, 8 * 60);
+      const target = ((anchor - s.dayStart) / 60) * HOUR_H - 18;
       scrollEl.scrollTop = Math.max(0, target);
     } else {
       scrollEl.scrollTop = restore;

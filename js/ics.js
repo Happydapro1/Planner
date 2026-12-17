@@ -1,6 +1,6 @@
 /* Calendar import: read .ics files into timetable blocks. */
 
-import * as store from './store.js?v=2';
+import * as store from './store.js?v=3';
 import { uid, dateKey } from './util.js';
 import { toast, confirmDialog } from './ui.js';
 

@@ -1,6 +1,6 @@
 /* Create / edit a timetable block. */
 
-import * as store from './store.js?v=2';
+import * as store from './store.js?v=3';
 import { openModal, toast, confirmDialog, icon } from './ui.js';
 import {
   uid, dateKey, parseKey, timeLabel, timeInputValue, parseTimeValue, durationLabel,
@@ -182,7 +182,8 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
   const reminderValue = editing
     ? (effective.reminder != null ? String(effective.reminder) : '')
     : defaultReminder;
-  const repeatValue = editing ? baseEvent.repeat : 'weekly';
+  const defaultRepeat = ['weekly', 'daily', 'once'].includes(s.defaultEventRepeat) ? s.defaultEventRepeat : 'weekly';
+  const repeatValue = editing ? baseEvent.repeat : defaultRepeat;
 
   const body = `
     <form class="form" id="event-form" novalidate>

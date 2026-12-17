@@ -1,9 +1,9 @@
 /* Create / edit a task, with subtasks and quick due dates. */
 
-import * as store from './store.js?v=2';
+import * as store from './store.js?v=3';
 import { openModal, toast, confirmDialog, icon } from './ui.js';
 import { uid, dateKey, addDays, parseKey, esc, formatShortDate, durationLabel } from './util.js';
-import { scheduleTask, unscheduleTask } from './schedule.js?v=2';
+import { scheduleTask, unscheduleTask } from './schedule.js?v=3';
 
 const PRIORITIES = [
   { value: 0, label: 'Low' },
@@ -13,13 +13,20 @@ const PRIORITIES = [
 
 export function openTaskModal({ task = null } = {}) {
   const state = store.get();
+  const s = state.settings;
   const editing = !!task;
-  const initialPriority = editing ? Number(task.priority) || 0 : 1;
+  const initialPriority = editing
+    ? Number(task.priority) || 0
+    : ([0, 1, 2].includes(Number(s.defaultTaskPriority)) ? Number(s.defaultTaskPriority) : 1);
+  const initialCat = editing
+    ? task.catId
+    : (state.categories.some((c) => c.id === s.defaultTaskCatId) ? s.defaultTaskCatId : '');
+  const initialEst = editing ? task.estMins || 60 : (Number(s.defaultTaskMins) || 60);
   let subtasks = editing ? JSON.parse(JSON.stringify(task.subtasks || [])) : [];
 
   const catOptions = [
     '<option value="">No category</option>',
-    ...state.categories.map((c) => `<option value="${c.id}" ${editing && task.catId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`),
+    ...state.categories.map((c) => `<option value="${c.id}" ${initialCat === c.id ? 'selected' : ''}>${esc(c.name)}</option>`),
   ].join('');
 
   const body = `
@@ -50,7 +57,7 @@ export function openTaskModal({ task = null } = {}) {
         <label class="field">
           <span class="field-label">Estimate (minutes)</span>
           <input class="input" type="number" name="estMins" min="5" max="720" step="5"
-            value="${editing ? task.estMins || 60 : 60}">
+            value="${initialEst}">
         </label>
       </div>
       <div class="quick-dates">

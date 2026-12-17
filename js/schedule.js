@@ -1,6 +1,6 @@
 /* Time-blocking actions shared by the tasks view, tray and task editor. */
 
-import * as store from './store.js?v=2';
+import * as store from './store.js?v=3';
 import { uid, dateKey, timeLabel } from './util.js';
 import { toast } from './ui.js';
 

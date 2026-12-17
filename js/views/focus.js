@@ -1,6 +1,6 @@
 /* Focus timer with session logging, task linking and streaks. */
 
-import * as store from '../store.js?v=2';
+import * as store from '../store.js?v=3';
 import { icon, pageHead, toast, beep } from '../ui.js';
 import { uid, dateKey, addDays, timeLabel, esc, durationLabel, pluralize } from '../util.js';
 
@@ -50,6 +50,14 @@ function paint() {
   if (timeEl) timeEl.textContent = mmss(remaining);
   if (ring) ring.style.setProperty('--p', `${pct}%`);
   if (sub) sub.textContent = timer.running ? `${MODES[timer.mode].label.toLowerCase()} in progress` : `of ${Math.round(timer.total / 60)} min`;
+  const labelEl = els.querySelector('.timer-label');
+  if (labelEl) labelEl.innerHTML = `${icon(MODES[timer.mode].icon)} ${esc(MODES[timer.mode].label)}`;
+  els.querySelectorAll('[data-mode]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.mode === timer.mode);
+  });
+  els.querySelectorAll('[data-preset]').forEach((btn) => {
+    btn.classList.toggle('is-active', Number(btn.dataset.preset) === Math.round(timer.total / 60));
+  });
   if (startBtn) {
     startBtn.innerHTML = timer.running
       ? `${icon('pause')} Pause`
@@ -85,6 +93,18 @@ function notify(body) {
   }
 }
 
+function focusCatId(state, task) {
+  if (task) return task.catId || '';
+  const id = state.settings.defaultFocusCatId;
+  return state.categories.some((c) => c.id === id) ? id : '';
+}
+
+function beginTimer() {
+  timer.endAt = Date.now() + timer.remaining * 1000;
+  timer.running = true;
+  startClock();
+}
+
 function completeSession() {
   const finishedMode = timer.mode;
   timer.running = false;
@@ -103,17 +123,25 @@ function completeSession() {
         date: dateKey(new Date()),
         minutes,
         taskId: timer.taskId || '',
-        catId: task ? task.catId : '',
+        catId: focusCatId(state, task),
         at: Date.now(),
       });
     });
     notify(`${minutes} minutes of focus logged. Time for a break.`);
     toast(`Focus complete — ${minutes} min logged`, { type: 'success' });
     setMode('short', true);
+    if (store.get().settings.autoStartBreaks) {
+      beginTimer();
+      toast('Break started automatically', { type: 'info' });
+    }
   } else {
     notify('Break over. Ready for another focus block?');
     toast('Break over — back to it', { type: 'info' });
     setMode('work', true);
+    if (store.get().settings.autoStartFocus) {
+      beginTimer();
+      toast('Next focus block started', { type: 'info' });
+    }
   }
   paint();
 }
@@ -140,9 +168,7 @@ function startPause() {
     stopClock();
     document.title = 'Tempo — Timetable Planner';
   } else {
-    timer.endAt = Date.now() + timer.remaining * 1000;
-    timer.running = true;
-    startClock();
+    beginTimer();
     beep(560, 0.08);
   }
   paint();
@@ -168,7 +194,7 @@ function logManual() {
       date: dateKey(new Date()),
       minutes,
       taskId: timer.taskId || '',
-      catId: task ? task.catId : '',
+      catId: focusCatId(state, task),
       at: Date.now(),
     });
   });

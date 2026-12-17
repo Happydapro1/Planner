@@ -1,8 +1,8 @@
 /* Preferences, categories, notifications and data tools. */
 
-import * as store from '../store.js?v=2';
+import * as store from '../store.js?v=3';
 import { icon, pageHead, toast, confirmDialog, beep } from '../ui.js';
-import { importIcsFile } from '../ics.js?v=2';
+import { importIcsFile } from '../ics.js?v=3';
 import {
   dateKey, parseKey, timeInputValue, parseTimeValue, downloadFile, readFileText,
   esc, pad2, addDays, DAY_NAMES,
@@ -114,6 +114,14 @@ export function renderSettings(root, state) {
             <input class="input" data-setting="name" value="${esc(s.name)}" placeholder="Used in your greeting" maxlength="40">
           </label>
           <div class="setting-row">
+            <div class="setting-text"><strong>Start tab</strong><small>Tab shown when you open Tempo</small></div>
+            <select class="select select-sm" data-setting="startView">
+              ${[['last', 'Last used tab'], ['week', 'Planner'], ['tasks', 'Tasks'], ['notes', 'Notes'], ['focus', 'Focus'], ['music', 'Music'], ['stats', 'Insights'], ['settings', 'Settings']]
+                .map(([v, label]) => `<option value="${v}" ${s.startView === v ? 'selected' : ''}>${label}</option>`)
+                .join('')}
+            </select>
+          </div>
+          <div class="setting-row">
             <div class="setting-text"><strong>Week starts on</strong><small>First column of the planner</small></div>
             <select class="select select-sm" data-setting="weekStart" data-type="int">
               ${DAY_NAMES.map((d, i) => `<option value="${i}" ${s.weekStart === i ? 'selected' : ''}>${d}</option>`).join('')}
@@ -122,7 +130,7 @@ export function renderSettings(root, state) {
           ${toggleRow({ label: '24-hour time', hint: '09:30 instead of 9:30 AM', setting: 'hour24', value: s.hour24 })}
           ${toggleRow({ label: 'Show weekends', hint: 'Hide Saturday and Sunday', setting: 'showWeekends', value: s.showWeekends })}
           <div class="setting-row">
-            <div class="setting-text"><strong>Default category</strong><small>New events start in this category</small></div>
+            <div class="setting-text"><strong>Default event category</strong><small>New events start in this category</small></div>
             <select class="select select-sm" data-setting="defaultCatId">
               <option value="">First category</option>
               ${state.categories.map((c) => `<option value="${c.id}" ${s.defaultCatId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
@@ -150,7 +158,6 @@ export function renderSettings(root, state) {
               ${ACCENTS.map((a) => `<button type="button" class="accent-swatch ${s.accent === a ? 'is-active' : ''}" data-accent="${a}" style="--swatch:${store.COLORS[a]}" aria-label="${a}">${s.accent === a ? icon('check') : ''}</button>`).join('')}
             </div>
           </div>
-          ${toggleRow({ label: 'Compact mode', hint: 'Tighter spacing fits more on screen', setting: 'compact', value: s.compact })}
           ${toggleRow({ label: 'Reduce motion', hint: 'Turn off animations and transitions', setting: 'reduceMotion', value: s.reduceMotion })}
         </div>
 
@@ -177,10 +184,46 @@ export function renderSettings(root, state) {
             </select>
           </div>
           <div class="setting-row">
+            <div class="setting-text"><strong>Default repeat</strong><small>For new events</small></div>
+            <select class="select select-sm" data-setting="defaultEventRepeat">
+              ${[['weekly', 'Every week'], ['daily', 'Every day'], ['once', 'This date only']]
+                .map(([v, label]) => `<option value="${v}" ${s.defaultEventRepeat === v ? 'selected' : ''}>${label}</option>`)
+                .join('')}
+            </select>
+          </div>
+          <div class="setting-row">
             <div class="setting-text"><strong>Overlap layout</strong><small>Conflicting blocks sit side by side</small></div>
             <span class="badge-soft">Automatic</span>
           </div>
           ${toggleRow({ label: 'Current time line', hint: 'Red line on today’s timetable', setting: 'showNowLine', value: s.showNowLine !== false })}
+          ${toggleRow({ label: 'Scroll to current time', hint: 'Open the planner near now instead of 8:00', setting: 'scrollToNow', value: s.scrollToNow })}
+        </div>
+
+        <div class="card settings-card">
+          <div class="card-head"><h2>${icon('tasks')} Tasks</h2></div>
+          <div class="setting-row">
+            <div class="setting-text"><strong>Default task category</strong><small>New tasks start in this category</small></div>
+            <select class="select select-sm" data-setting="defaultTaskCatId">
+              <option value="">No category</option>
+              ${state.categories.map((c) => `<option value="${c.id}" ${s.defaultTaskCatId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-text"><strong>Default priority</strong><small>For new tasks</small></div>
+            <select class="select select-sm" data-setting="defaultTaskPriority" data-type="int">
+              ${[[0, 'Low'], [1, 'Medium'], [2, 'High']]
+                .map(([v, label]) => `<option value="${v}" ${Number(s.defaultTaskPriority) === v ? 'selected' : ''}>${label}</option>`)
+                .join('')}
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-text"><strong>Default estimate</strong><small>Minutes for new tasks</small></div>
+            <select class="select select-sm" data-setting="defaultTaskMins" data-type="int">
+              ${[15, 30, 45, 60, 90, 120]
+                .map((m) => `<option value="${m}" ${Number(s.defaultTaskMins) === m ? 'selected' : ''}>${m} min</option>`)
+                .join('')}
+            </select>
+          </div>
         </div>
 
         <div class="card settings-card">
@@ -196,6 +239,15 @@ export function renderSettings(root, state) {
           <div class="setting-row">
             <div class="setting-text"><strong>Long break</strong><small>Minutes</small></div>
             <input class="input input-sm input-num" type="number" min="1" max="90" data-setting="longBreakMins" data-type="int" value="${s.longBreakMins}">
+          </div>
+          ${toggleRow({ label: 'Auto-start breaks', hint: 'Start the break when focus ends', setting: 'autoStartBreaks', value: s.autoStartBreaks })}
+          ${toggleRow({ label: 'Auto-start next focus', hint: 'Start focus when a break ends', setting: 'autoStartFocus', value: s.autoStartFocus })}
+          <div class="setting-row">
+            <div class="setting-text"><strong>Default focus category</strong><small>Used when no task is linked</small></div>
+            <select class="select select-sm" data-setting="defaultFocusCatId">
+              <option value="">No category</option>
+              ${state.categories.map((c) => `<option value="${c.id}" ${s.defaultFocusCatId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+            </select>
           </div>
           <div class="setting-row setting-row-col">
             <div class="setting-text"><strong>Notifications & sound</strong><small>Reminders and timer alerts</small></div>

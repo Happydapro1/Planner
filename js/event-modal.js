@@ -584,7 +584,6 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
       const copy = {
         ...JSON.parse(JSON.stringify(source)),
         id: uid('ev'),
-        title: `${source.title} (copy)`,
         exdates: [],
         overrides: {},
       };

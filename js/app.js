@@ -2,15 +2,15 @@
 
 import * as store from './store.js?v=3';
 import { ICON, icon, toast, beep } from './ui.js';
-import { renderWeek } from './views/week.js?v=11';
+import { renderWeek } from './views/week.js?v=12';
 import { renderTasks } from './views/tasks.js?v=3';
-import { renderNotes } from './views/notes.js?v=9';
+import { renderNotes } from './views/notes.js?v=10';
 import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=3';
 import { renderMusic, toggleMusicPlayback } from './views/music.js?v=8';
 import { renderStats } from './views/stats.js?v=3';
 import { renderSettings } from './views/settings.js?v=4';
-import { openPalette, openShortcuts } from './palette.js?v=3';
-import { openEventModal } from './event-modal.js?v=9';
+import { openPalette, openShortcuts } from './palette.js?v=4';
+import { openEventModal } from './event-modal.js?v=10';
 import { openTaskModal } from './task-modal.js?v=3';
 import {
   dateKey, parseKey, addDays, startOfWeek, weekDates, durationLabel, clamp,

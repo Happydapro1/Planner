@@ -82,6 +82,7 @@ body {
 h1, h2, h3, h4, p { margin: 0; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
+a { cursor: pointer; }
 a { color: var(--accent); }
 ::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
 
@@ -483,6 +484,7 @@ kbd {
   font-size: 11px;
   font-weight: 600;
   padding: 0;
+  cursor: pointer;
 }
 .card-empty { padding: 18px; }
 .card-empty p { color: var(--muted); font-size: 12px; }
@@ -1917,12 +1919,12 @@ kbd {
 .page-settings { gap: 12px; }
 .settings-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
-  align-items: start;
+  align-items: stretch;
 }
 .settings-card-wide { grid-column: 1 / -1; }
-.settings-card { padding: 13px 15px; }
+.settings-card { padding: 13px 15px; min-width: 0; }
 .settings-note { color: var(--muted); font-size: 11px; line-height: 1.5; margin-top: 8px; }
 .setting-row {
   display: flex;
@@ -1934,7 +1936,9 @@ kbd {
 }
 .setting-row:last-child { border-bottom: 0; }
 .setting-row-col { flex-direction: column; align-items: stretch; gap: 6px; }
-.setting-text { min-width: 0; }
+.setting-text { flex: 1 1 auto; min-width: 0; }
+.setting-row > .select { width: auto; min-width: 108px; max-width: 55%; flex: 0 0 auto; }
+.setting-row > .input.input-num { width: 108px; flex: 0 0 auto; }
 .setting-text strong { display: block; font-size: 12px; font-weight: 600; }
 .setting-text small { display: block; margin-top: 1px; color: var(--muted); font-size: 10.5px; line-height: 1.4; }
 .inline-inputs { display: flex; align-items: center; gap: 5px; flex: none; color: var(--muted); font-size: 11px; }
@@ -2901,7 +2905,8 @@ body, .sidebar, .topbar, .card, .sidebar-card, .sidebar-today {
   color: color-mix(in srgb, var(--muted) 75%, transparent);
   pointer-events: none;
 }
-.notes-link {
+.notes-link,
+.notes-editor a.notes-link {
   color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 2px;

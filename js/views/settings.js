@@ -145,23 +145,6 @@ export function renderSettings(root, state) {
         </div>
 
         <div class="card settings-card">
-          <div class="card-head"><h2>${icon('sun')} Appearance</h2></div>
-          <div class="setting-row">
-            <div class="setting-text"><strong>Theme</strong><small>Follow the system or pick one</small></div>
-            <div class="segmented segmented-sm" data-theme-picker>
-              ${['system', 'light', 'dark'].map((t) => `<button type="button" data-theme="${t}" class="${s.theme === t ? 'is-active' : ''}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}
-            </div>
-          </div>
-          <div class="setting-row setting-row-col">
-            <div class="setting-text"><strong>Accent</strong><small>Used for highlights and the timer</small></div>
-            <div class="accent-row">
-              ${ACCENTS.map((a) => `<button type="button" class="accent-swatch ${s.accent === a ? 'is-active' : ''}" data-accent="${a}" style="--swatch:${store.COLORS[a]}" aria-label="${a}">${s.accent === a ? icon('check') : ''}</button>`).join('')}
-            </div>
-          </div>
-          ${toggleRow({ label: 'Reduce motion', hint: 'Turn off animations and transitions', setting: 'reduceMotion', value: s.reduceMotion })}
-        </div>
-
-        <div class="card settings-card">
           <div class="card-head"><h2>${icon('calendar')} Planner</h2></div>
           <div class="setting-row">
             <div class="setting-text"><strong>Visible hours</strong><small>The grid range</small></div>
@@ -295,6 +278,23 @@ export function renderSettings(root, state) {
         </div>
 
         <div class="card settings-card">
+          <div class="card-head"><h2>${icon('sun')} Appearance</h2></div>
+          <div class="setting-row">
+            <div class="setting-text"><strong>Theme</strong><small>Follow the system or pick one</small></div>
+            <div class="segmented segmented-sm" data-theme-picker>
+              ${['system', 'light', 'dark'].map((t) => `<button type="button" data-theme="${t}" class="${s.theme === t ? 'is-active' : ''}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}
+            </div>
+          </div>
+          <div class="setting-row setting-row-col">
+            <div class="setting-text"><strong>Accent</strong><small>Used for highlights and the timer</small></div>
+            <div class="accent-row">
+              ${ACCENTS.map((a) => `<button type="button" class="accent-swatch ${s.accent === a ? 'is-active' : ''}" data-accent="${a}" style="--swatch:${store.COLORS[a]}" aria-label="${a}">${s.accent === a ? icon('check') : ''}</button>`).join('')}
+            </div>
+          </div>
+          ${toggleRow({ label: 'Reduce motion', hint: 'Turn off animations and transitions', setting: 'reduceMotion', value: s.reduceMotion })}
+        </div>
+
+        <div class="card settings-card">
           <div class="card-head"><h2>${icon('download')} Your data</h2></div>
           <p class="settings-note">No account, no cloud. Back up your planner as a JSON file, or move it to another device.</p>
           <div class="data-actions">
@@ -318,7 +318,7 @@ export function renderSettings(root, state) {
           </div>
         </div>
 
-        <div class="card settings-card settings-card-wide">
+        <div class="card settings-card">
           <div class="card-head"><h2>${icon('command')} Keyboard shortcuts</h2></div>
           <div class="shortcut-grid">
             <div><kbd>⌘</kbd><kbd>K</kbd><span>Command palette</span></div>

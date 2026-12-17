@@ -1,6 +1,6 @@
 /* Calendar import: read .ics files into timetable blocks. */
 
-import * as store from './store.js';
+import * as store from './store.js?v=2';
 import { uid, dateKey } from './util.js';
 import { toast, confirmDialog } from './ui.js';
 
@@ -130,6 +130,9 @@ export function icsToEvents(records, state) {
         location: unescapeIcs(record.location),
         notes: unescapeIcs(record.description),
         exdates: [],
+        ...(slot.repeat === 'weekly' || slot.repeat === 'daily'
+          ? { originDate: dateKey(start.date), overrides: {} }
+          : {}),
         ...slot,
       });
     }

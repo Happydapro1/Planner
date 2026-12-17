@@ -1,10 +1,10 @@
 /* Create / edit a timetable block. */
 
-import * as store from './store.js';
+import * as store from './store.js?v=2';
 import { openModal, toast, confirmDialog, icon } from './ui.js';
 import {
   uid, dateKey, parseKey, timeLabel, timeInputValue, parseTimeValue, durationLabel,
-  esc, snapMinutes, clamp, weekdayName, formatLongDate, DAY_SHORT,
+  esc, snapMinutes, clamp, weekdayName, formatLongDate, DAY_SHORT, addDays,
 } from './util.js';
 
 const REMINDERS = [
@@ -17,22 +17,172 @@ const REMINDERS = [
   ['60', '1 hour before'],
 ];
 
+/* ------------------------------------------------------- links in notes */
+
+const URL_PATTERN = /(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+|\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}(?:\/[^\s<>"']*)?)/gi;
+
+function trimLink(raw) {
+  let url = raw;
+  let trail = '';
+  for (;;) {
+    const last = url.slice(-1);
+    if (!last) break;
+    if ('.,;:!?'.includes(last)) {
+      trail = last + trail;
+      url = url.slice(0, -1);
+      continue;
+    }
+    if (last === ')' && (url.match(/\(/g) || []).length < (url.match(/\)/g) || []).length) {
+      trail = last + trail;
+      url = url.slice(0, -1);
+      continue;
+    }
+    if (last === ']' && (url.match(/\[/g) || []).length < (url.match(/\]/g) || []).length) {
+      trail = last + trail;
+      url = url.slice(0, -1);
+      continue;
+    }
+    if (last === '}' && (url.match(/\{/g) || []).length < (url.match(/\}/g) || []).length) {
+      trail = last + trail;
+      url = url.slice(0, -1);
+      continue;
+    }
+    break;
+  }
+  return { url, trail };
+}
+
+function linkHref(url) {
+  return /^https?:\/\//i.test(url) ? url : `https://${url}`;
+}
+
+/** Turn URLs in plain notes into underlined links. */
+export function linkifyNotes(text) {
+  const source = String(text ?? '');
+  let html = '';
+  let last = 0;
+  URL_PATTERN.lastIndex = 0;
+  let match = URL_PATTERN.exec(source);
+  while (match) {
+    const raw = match[0];
+    const start = match.index;
+    const before = start > 0 ? source[start - 1] : '';
+    const { url, trail } = trimLink(raw);
+    if (url && before !== '@' && /[a-z0-9]/i.test(url.slice(-1))) {
+      html += esc(source.slice(last, start));
+      html += `<a class="notes-link" href="${esc(linkHref(url))}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>`;
+      html += esc(trail);
+      last = start + raw.length;
+    }
+    match = URL_PATTERN.exec(source);
+  }
+  html += esc(source.slice(last));
+  return html;
+}
+
+/** Linkified notes with an invisible end marker so a trailing newline keeps its caret. */
+function editorNotesHtml(text) {
+  const plain = String(text ?? '');
+  if (!plain) return '';
+  return `${linkifyNotes(plain)}\u200b`;
+}
+
+function caretOffset(el) {
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return null;
+  const range = sel.getRangeAt(0);
+  if (range.startContainer !== el && !el.contains(range.startContainer)) return null;
+  const pre = document.createRange();
+  pre.selectNodeContents(el);
+  pre.setEnd(range.startContainer, range.startOffset);
+  return pre.toString().length;
+}
+
+function editorPlainText(el) {
+  let out = '';
+  const blocks = new Set(['DIV', 'P', 'LI', 'BLOCKQUOTE']);
+  const walk = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      out += node.nodeValue.replace(/\u200b/g, '').replace(/\u00a0/g, ' ');
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    const tag = node.tagName;
+    if (tag === 'BR') {
+      out += '\n';
+      return;
+    }
+    if (blocks.has(tag)) {
+      if (out && !out.endsWith('\n')) out += '\n';
+      Array.from(node.childNodes).forEach(walk);
+      if (node.nextSibling && !out.endsWith('\n')) out += '\n';
+      return;
+    }
+    Array.from(node.childNodes).forEach(walk);
+  };
+  Array.from(el.childNodes).forEach(walk);
+  return out;
+}
+
+function setCaretOffset(el, offset) {
+  const sel = window.getSelection();
+  if (!sel) return;
+  const range = document.createRange();
+  let remaining = Math.max(0, offset);
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let node = walker.nextNode();
+  let placed = false;
+  while (node) {
+    const len = node.nodeValue.length;
+    if (remaining <= len) {
+      range.setStart(node, remaining);
+      range.collapse(true);
+      placed = true;
+      break;
+    }
+    remaining -= len;
+    node = walker.nextNode();
+  }
+  if (!placed) {
+    range.selectNodeContents(el);
+    range.collapse(false);
+  }
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
 export function openEventModal({ event = null, date = new Date(), start = null, end = null } = {}) {
   const state = store.get();
   const s = state.settings;
   const editing = !!event;
-  const isRecurring = editing && (event.repeat === 'weekly' || event.repeat === 'daily');
-  const repeatLabel = event && event.repeat === 'daily' ? 'Daily event' : 'Weekly event';
+  const baseEvent = editing ? (state.events.find((x) => x.id === event.id) || event) : null;
+  const isRecurring = editing && (baseEvent.repeat === 'weekly' || baseEvent.repeat === 'daily');
+  const repeatLabel = baseEvent && baseEvent.repeat === 'daily' ? 'Daily event' : 'Weekly event';
   const occurrenceDate = date instanceof Date ? date : parseKey(date) || new Date();
-  const formDate = editing ? (isRecurring ? occurrenceDate : parseKey(event.date) || occurrenceDate) : occurrenceDate;
+  const occurrenceKey = dateKey(occurrenceDate);
+  const originKey = isRecurring ? (baseEvent.originDate || occurrenceKey) : null;
+  const isOriginal = !isRecurring || occurrenceKey === originKey;
+  const hasOverride = isRecurring && !!(baseEvent.overrides && baseEvent.overrides[occurrenceKey]);
+  const singleOccurrence = isRecurring && !isOriginal;
+  const effective = editing ? (isRecurring ? store.eventForOccurrence(baseEvent, occurrenceKey) : baseEvent) : null;
+  const formDate = editing ? (isRecurring ? occurrenceDate : parseKey(baseEvent.date) || occurrenceDate) : occurrenceDate;
 
-  const startMin = start != null ? start : editing ? event.start : s.dayStart + 120;
-  const endMin = end != null ? end : editing ? event.end : Math.min(s.dayEnd, startMin + s.defaultDuration);
-  const title = editing ? event.title : '';
+  const startMin = start != null ? start : editing ? effective.start : s.dayStart + 120;
+  const endMin = end != null ? end : editing ? effective.end : Math.min(s.dayEnd, startMin + s.defaultDuration);
+  const title = editing ? effective.title : '';
+  const effectiveCat = editing
+    ? effective.catId
+    : (state.categories.some((c) => c.id === s.defaultCatId) ? s.defaultCatId : '');
   const catOptions = state.categories
-    .map((c) => `<option value="${c.id}" ${editing && event.catId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`)
+    .map((c) => `<option value="${c.id}" ${effectiveCat === c.id ? 'selected' : ''}>${esc(c.name)}</option>`)
     .join('');
-  const reminderValue = editing && event.reminder != null ? String(event.reminder) : (editing ? '' : '10');
+  const defaultReminder = s.defaultReminder != null && REMINDERS.some(([v]) => v === String(s.defaultReminder))
+    ? String(s.defaultReminder)
+    : '';
+  const reminderValue = editing
+    ? (effective.reminder != null ? String(effective.reminder) : '')
+    : defaultReminder;
+  const repeatValue = editing ? baseEvent.repeat : 'weekly';
 
   const body = `
     <form class="form" id="event-form" novalidate>
@@ -48,17 +198,17 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
         </label>
         <label class="field">
           <span class="field-label">Repeats</span>
-          <select class="select" name="repeat">
-            <option value="weekly" ${!editing || event.repeat === 'weekly' ? 'selected' : ''}>Every week</option>
-            <option value="daily" ${editing && event.repeat === 'daily' ? 'selected' : ''}>Every day</option>
-            <option value="once" ${editing && event.repeat === 'once' ? 'selected' : ''}>This date only</option>
+          <select class="select" name="repeat" ${singleOccurrence ? 'disabled' : ''}>
+            <option value="weekly" ${repeatValue === 'weekly' ? 'selected' : ''}>Every week</option>
+            <option value="daily" ${repeatValue === 'daily' ? 'selected' : ''}>Every day</option>
+            <option value="once" ${repeatValue === 'once' ? 'selected' : ''}>This date only</option>
           </select>
         </label>
       </div>
       <div class="form-grid">
         <label class="field">
           <span class="field-label">Date</span>
-          <input class="input" type="date" name="date" value="${dateKey(formDate)}">
+          <input class="input" type="date" name="date" value="${dateKey(formDate)}" ${singleOccurrence ? 'disabled' : ''}>
         </label>
         <div class="field">
           <span class="field-label">Time</span>
@@ -69,11 +219,11 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
           </div>
         </div>
       </div>
-      <div class="form-row-note" id="repeat-hint">${isRecurring ? (event.repeat === 'daily' ? 'Repeats every day at this time. Editing changes every day.' : `Repeats every ${weekdayName(event.weekday)}. Editing changes every week.`) : 'A one-off block on this date.'}</div>
+      <div class="form-row-note" id="repeat-hint">${isRecurring ? (baseEvent.repeat === 'daily' ? 'Repeats every day at this time.' : `Repeats every ${weekdayName(baseEvent.weekday)}.`) : 'A one-off block on this date.'}</div>
       <div class="form-grid">
         <label class="field">
           <span class="field-label">Location</span>
-          <input class="input" name="location" maxlength="120" placeholder="Optional" value="${esc(editing ? event.location : '')}">
+          <input class="input" name="location" maxlength="120" placeholder="Optional" value="${esc(editing ? effective.location : '')}">
         </label>
         <label class="field">
           <span class="field-label">Reminder</span>
@@ -82,17 +232,24 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
           </select>
         </label>
       </div>
-      <label class="field">
+      <div class="field">
         <span class="field-label">Notes</span>
-        <textarea class="textarea" name="notes" rows="3" placeholder="Anything to remember…">${esc(editing ? event.notes : '')}</textarea>
-      </label>
+        <div class="textarea notes-editor" contenteditable="true" role="textbox" aria-multiline="true"
+          aria-label="Event notes" spellcheck="true" data-notes-editor
+          data-placeholder="Anything to remember…">${editorNotesHtml(editing ? effective.notes : '')}</div>
+        <span class="form-row-note">Type a link to make it clickable. Click a link to open it in a new tab.</span>
+      </div>
       <p class="form-error" id="event-error" hidden></p>
       <div class="form-hint-row"><span class="duration-chip" id="duration-chip">${durationLabel(Math.max(0, endMin - startMin))}</span></div>
     </form>`;
 
+  const deleteLabel = isRecurring
+    ? (isOriginal ? 'Delete series' : (baseEvent.repeat === 'daily' ? 'Delete this day' : 'Delete this week'))
+    : 'Delete';
   const left = editing
-    ? `<button type="button" class="btn btn-ghost btn-danger-text" data-delete>${icon('trash')} Delete</button>
-       ${isRecurring ? `<button type="button" class="btn btn-ghost" data-skip>${event.repeat === 'daily' ? 'Skip this day' : 'Skip this week'}</button>` : ''}
+    ? `<button type="button" class="btn btn-ghost btn-danger-text" data-delete>${icon('trash')} ${deleteLabel}</button>
+       ${isRecurring && isOriginal ? `<button type="button" class="btn btn-ghost" data-skip>${baseEvent.repeat === 'daily' ? 'Skip this day' : 'Skip this week'}</button>` : ''}
+       ${hasOverride ? `<button type="button" class="btn btn-ghost" data-reset-day>Reset this day</button>` : ''}
        <button type="button" class="btn btn-ghost" data-duplicate>${icon('copy')} Duplicate</button>`
     : '';
 
@@ -105,9 +262,18 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
       </div>
     </div>`;
 
+  const modalTitle = editing
+    ? (singleOccurrence ? (baseEvent.repeat === 'daily' ? 'Edit this day' : 'Edit this week') : 'Edit event')
+    : 'New event';
+  const subtitle = editing
+    ? (isRecurring
+      ? (isOriginal ? repeatLabel : `${formatLongDate(occurrenceDate)} · ${repeatLabel.toLowerCase()}`)
+      : formatLongDate(formDate))
+    : formatLongDate(formDate);
+
   const modal = openModal({
-    title: editing ? 'Edit event' : 'New event',
-    subtitle: editing ? (isRecurring ? repeatLabel : formatLongDate(formDate)) : formatLongDate(formDate),
+    title: modalTitle,
+    subtitle,
     body,
     footer,
     size: 'md',
@@ -122,23 +288,99 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
   const endInput = form.elements.end;
   const hint = modal.el.querySelector('#repeat-hint');
   const durationChip = modal.el.querySelector('#duration-chip');
+  const notesEditor = modal.el.querySelector('[data-notes-editor]');
+
+  const notesPlain = () => (notesEditor ? editorPlainText(notesEditor) : '');
+
+  function refreshNotes() {
+    if (!notesEditor) return;
+    const caret = caretOffset(notesEditor);
+    const plain = notesPlain();
+    notesEditor.innerHTML = editorNotesHtml(plain);
+    if (caret != null && document.activeElement === notesEditor) setCaretOffset(notesEditor, caret);
+  }
+
+  function insertPlain(text) {
+    if (!notesEditor) return;
+    const sel = window.getSelection();
+    if (!sel) return;
+    if (!sel.rangeCount || (!notesEditor.contains(sel.getRangeAt(0).commonAncestorContainer) && sel.getRangeAt(0).commonAncestorContainer !== notesEditor)) {
+      notesEditor.focus();
+      const end = document.createRange();
+      end.selectNodeContents(notesEditor);
+      end.collapse(false);
+      sel.removeAllRanges();
+      sel.addRange(end);
+    }
+    if (!sel.rangeCount) return;
+    const range = sel.getRangeAt(0);
+    range.deleteContents();
+    const node = document.createTextNode(text);
+    range.insertNode(node);
+    range.setStartAfter(node);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    refreshNotes();
+  }
+
+  let composing = false;
+  notesEditor?.addEventListener('compositionstart', () => { composing = true; });
+  notesEditor?.addEventListener('compositionend', () => { composing = false; refreshNotes(); });
+  notesEditor?.addEventListener('input', () => { if (!composing) refreshNotes(); });
+  notesEditor?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault();
+      insertPlain('\n');
+    }
+  });
+  notesEditor?.addEventListener('beforeinput', (e) => {
+    if (!e.isComposing && (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak')) {
+      e.preventDefault();
+      insertPlain('\n');
+    }
+  });
+  notesEditor?.addEventListener('paste', (e) => {
+    e.preventDefault();
+    const text = (e.clipboardData || window.clipboardData)?.getData('text/plain') || '';
+    insertPlain(text.replace(/\r\n?/g, '\n'));
+  });
+  notesEditor?.addEventListener('click', (e) => {
+    const link = e.target.closest ? e.target.closest('a.notes-link') : null;
+    if (!link) return;
+    e.preventDefault();
+    e.stopPropagation();
+    window.open(link.href, '_blank', 'noopener,noreferrer');
+  });
 
   function refreshDerived() {
-    const mode = repeatSelect.value;
+    const mode = singleOccurrence ? baseEvent.repeat : repeatSelect.value;
     if (mode === 'weekly') {
-      const d = parseKey(dateInput.value) || new Date();
-      hint.textContent = `Repeats every ${DAY_SHORT[d.getDay()]}${editing && event.repeat === 'weekly' ? '. Editing changes every week.' : '.'}`;
+      if (isRecurring && isOriginal) {
+        const d = parseKey(dateInput.value) || occurrenceDate;
+        hint.textContent = `Repeats every ${DAY_SHORT[d.getDay()]}. This is the original block; changes update every week.`;
+      } else if (singleOccurrence) {
+        hint.textContent = 'This week only. Changes do not affect other weeks.';
+      } else {
+        const d = parseKey(dateInput.value) || new Date();
+        hint.textContent = `Repeats every ${DAY_SHORT[d.getDay()]}.`;
+      }
     } else if (mode === 'daily') {
-      hint.textContent = `Repeats every day at this time${editing && event.repeat === 'daily' ? '. Editing changes every day.' : '.'}`;
+      if (isRecurring && isOriginal) {
+        hint.textContent = 'This is the original block; changes update every day.';
+      } else if (singleOccurrence) {
+        hint.textContent = hasOverride
+          ? 'This day has its own changes. Edits stay on this day.'
+          : 'This day only. Changes do not affect other days.';
+      } else {
+        hint.textContent = 'Repeats every day at this time.';
+      }
     } else {
       hint.textContent = 'A one-off block on this date.';
     }
     const st = parseTimeValue(startInput.value);
-    let en = parseTimeValue(endInput.value);
-    if (st != null) {
-      const sMin = st;
-      if (en != null) durationChip.textContent = durationLabel(Math.max(0, en - sMin));
-    }
+    const en = parseTimeValue(endInput.value);
+    if (st != null && en != null) durationChip.textContent = durationLabel(Math.max(0, en - st));
   }
 
   repeatSelect.addEventListener('change', refreshDerived);
@@ -182,12 +424,12 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
       fail('The end time must be after the start time.');
       return;
     }
-    const dateVal = data.get('date');
+    const dateVal = dateInput.value || dateKey(formDate);
     if (!dateVal) {
       fail('Pick a date.');
       return;
     }
-    const repeat = data.get('repeat');
+    const repeat = singleOccurrence ? baseEvent.repeat : String(data.get('repeat') || 'weekly');
     const reminderRaw = data.get('reminder');
     const weekday = (parseKey(dateVal) || new Date()).getDay();
 
@@ -199,29 +441,57 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
       start: startVal,
       end: endVal,
       location: String(data.get('location') || '').trim(),
-      notes: String(data.get('notes') || ''),
+      notes: notesPlain(),
       reminder: reminderRaw === '' ? null : Number(reminderRaw),
     };
 
     if (editing) {
-      store.mutate((st) => {
-        const target = st.events.find((x) => x.id === event.id);
-        if (!target) return;
-        Object.assign(target, payload);
-        if (repeat === 'weekly' || repeat === 'daily') {
-          target.date = null;
-          target.exdates = target.exdates || [];
-        } else {
-          target.date = dateVal;
-        }
-      });
-      toast('Event updated', { type: 'success' });
+      if (singleOccurrence) {
+        store.mutate((st) => {
+          const target = st.events.find((x) => x.id === baseEvent.id);
+          if (!target) return;
+          target.overrides = target.overrides || {};
+          target.overrides[occurrenceKey] = {
+            title: payload.title,
+            catId: payload.catId,
+            start: payload.start,
+            end: payload.end,
+            location: payload.location,
+            notes: payload.notes,
+            reminder: payload.reminder,
+          };
+        });
+        toast(baseEvent.repeat === 'daily' ? 'This day updated' : 'This week updated', {
+          type: 'success',
+          action: { label: 'Undo', onClick: () => store.undo() },
+        });
+      } else {
+        store.mutate((st) => {
+          const target = st.events.find((x) => x.id === baseEvent.id);
+          if (!target) return;
+          Object.assign(target, payload);
+          if (repeat === 'weekly' || repeat === 'daily') {
+            target.date = null;
+            target.weekday = weekday;
+            target.exdates = target.exdates || [];
+            target.originDate = dateVal;
+            target.overrides = {};
+          } else {
+            target.date = dateVal;
+            delete target.originDate;
+            delete target.overrides;
+          }
+        });
+        toast('Event updated', { type: 'success' });
+      }
     } else {
+      const recurring = repeat === 'weekly' || repeat === 'daily';
       store.mutate((st) => {
         st.events.push({
           id: uid('ev'),
           ...payload,
-          date: repeat === 'once' ? dateVal : null,
+          date: recurring ? null : dateVal,
+          ...(recurring ? { originDate: dateVal, overrides: {} } : {}),
           exdates: [],
         });
       });
@@ -235,19 +505,36 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
   const deleteBtn = modal.el.querySelector('[data-delete]');
   if (deleteBtn) {
     deleteBtn.addEventListener('click', async () => {
+      const single = singleOccurrence;
       const ok = await confirmDialog({
-        title: isRecurring ? (event.repeat === 'daily' ? 'Delete daily event?' : 'Delete weekly event?') : 'Delete event?',
-        message: isRecurring
-          ? `“${esc(event.title)}” will be removed from ${event.repeat === 'daily' ? 'every day' : 'every week'}.`
-          : `“${esc(event.title)}” will be deleted.`,
+        title: single
+          ? (baseEvent.repeat === 'daily' ? 'Delete this day?' : 'Delete this week?')
+          : isRecurring
+            ? (baseEvent.repeat === 'daily' ? 'Delete daily event?' : 'Delete weekly event?')
+            : 'Delete event?',
+        message: single
+          ? `“${esc(effective.title)}” will be removed from this ${baseEvent.repeat === 'daily' ? 'day' : 'week'} only.`
+          : isRecurring
+            ? `“${esc(effective.title)}” will be removed from ${baseEvent.repeat === 'daily' ? 'every day' : 'every week'}.`
+            : `“${esc(effective.title)}” will be deleted.`,
         confirmText: 'Delete',
         danger: true,
       });
       if (!ok) return;
       store.mutate((st) => {
-        st.events = st.events.filter((x) => x.id !== event.id);
+        const target = st.events.find((x) => x.id === baseEvent.id);
+        if (!target) return;
+        if (single) {
+          target.exdates = Array.from(new Set([...(target.exdates || []), occurrenceKey]));
+          if (target.overrides) delete target.overrides[occurrenceKey];
+        } else {
+          st.events = st.events.filter((x) => x.id !== baseEvent.id);
+        }
       });
-      toast('Event deleted', { type: 'success', action: { label: 'Undo', onClick: () => store.undo() } });
+      toast(single ? (baseEvent.repeat === 'daily' ? 'Removed this day' : 'Removed this week') : 'Event deleted', {
+        type: 'success',
+        action: { label: 'Undo', onClick: () => store.undo() },
+      });
       modal.close();
     });
   }
@@ -255,13 +542,36 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
   const skipBtn = modal.el.querySelector('[data-skip]');
   if (skipBtn) {
     skipBtn.addEventListener('click', () => {
-      const key = dateKey(occurrenceDate);
+      const step = baseEvent.repeat === 'daily' ? 1 : 7;
       store.mutate((st) => {
-        const target = st.events.find((x) => x.id === event.id);
+        const target = st.events.find((x) => x.id === baseEvent.id);
         if (!target) return;
-        target.exdates = Array.from(new Set([...(target.exdates || []), key]));
+        target.exdates = Array.from(new Set([...(target.exdates || []), occurrenceKey]));
+        let next = addDays(parseKey(occurrenceKey) || new Date(), step);
+        let guard = 0;
+        while ((target.exdates || []).includes(dateKey(next)) && guard < 120) {
+          next = addDays(next, step);
+          guard += 1;
+        }
+        target.originDate = dateKey(next);
       });
-      toast(event.repeat === 'daily' ? 'Skipped this day' : 'Skipped this week', { type: 'success', action: { label: 'Undo', onClick: () => store.undo() } });
+      toast(baseEvent.repeat === 'daily' ? 'Skipped this day' : 'Skipped this week', {
+        type: 'success',
+        action: { label: 'Undo', onClick: () => store.undo() },
+      });
+      modal.close();
+    });
+  }
+
+  const resetDayBtn = modal.el.querySelector('[data-reset-day]');
+  if (resetDayBtn) {
+    resetDayBtn.addEventListener('click', () => {
+      store.mutate((st) => {
+        const target = st.events.find((x) => x.id === baseEvent.id);
+        if (!target || !target.overrides) return;
+        delete target.overrides[occurrenceKey];
+      });
+      toast('Reset to original', { type: 'success', action: { label: 'Undo', onClick: () => store.undo() } });
       modal.close();
     });
   }
@@ -269,18 +579,27 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
   const duplicateBtn = modal.el.querySelector('[data-duplicate]');
   if (duplicateBtn) {
     duplicateBtn.addEventListener('click', () => {
+      const source = baseEvent || event;
       const copy = {
-        ...JSON.parse(JSON.stringify(event)),
+        ...JSON.parse(JSON.stringify(source)),
         id: uid('ev'),
-        title: `${event.title} (copy)`,
+        title: `${source.title} (copy)`,
         exdates: [],
+        overrides: {},
       };
+      if (copy.repeat === 'weekly' || copy.repeat === 'daily') {
+        copy.date = null;
+        copy.originDate = occurrenceKey;
+      }
       store.mutate((st) => {
         st.events.push(copy);
       });
       modal.close();
       toast('Event duplicated', { type: 'success' });
-      setTimeout(() => openEventModal({ event: copy, date: copy.repeat === 'weekly' || copy.repeat === 'daily' ? occurrenceDate : parseKey(copy.date) }), 60);
+      setTimeout(() => openEventModal({
+        event: copy,
+        date: copy.repeat === 'weekly' || copy.repeat === 'daily' ? occurrenceDate : parseKey(copy.date),
+      }), 60);
     });
   }
 

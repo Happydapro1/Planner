@@ -1,11 +1,11 @@
 /* ⌘K command palette: jump anywhere, create things, search everything. */
 
-import * as store from './store.js';
+import * as store from './store.js?v=2';
 import { ICON, icon, openModal, toast } from './ui.js';
-import { openEventModal } from './event-modal.js';
-import { openTaskModal } from './task-modal.js';
-import { scheduleTask } from './schedule.js';
-import { importIcsFile } from './ics.js';
+import { openEventModal } from './event-modal.js?v=8';
+import { openTaskModal } from './task-modal.js?v=2';
+import { scheduleTask } from './schedule.js?v=2';
+import { importIcsFile } from './ics.js?v=2';
 import { openMp3Picker } from './views/music.js?v=7';
 import {
   dateKey, parseKey, addDays, startOfWeek, timeLabel, esc, clamp, snapMinutes,

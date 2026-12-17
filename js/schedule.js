@@ -1,6 +1,6 @@
 /* Time-blocking actions shared by the tasks view, tray and task editor. */
 
-import * as store from './store.js';
+import * as store from './store.js?v=2';
 import { uid, dateKey, timeLabel } from './util.js';
 import { toast } from './ui.js';
 
@@ -24,7 +24,7 @@ export function scheduleTask(taskId, { silent = false } = {}) {
       start: slot.start,
       end: slot.end,
       exdates: [],
-      reminder: 10,
+      reminder: state.settings.defaultReminder ?? null,
       location: '',
       notes: task.notes || '',
       taskId: task.id,

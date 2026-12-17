@@ -2887,6 +2887,51 @@ body, .sidebar, .topbar, .card, .sidebar-card, .sidebar-today {
   .task-actions { opacity: 1; }
 }
 
+/* ------------------------------------------------- 11b. Notes links & options */
+
+.notes-editor {
+  min-height: 78px;
+  resize: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.notes-editor:empty::before {
+  content: attr(data-placeholder);
+  color: color-mix(in srgb, var(--muted) 75%, transparent);
+  pointer-events: none;
+}
+.notes-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.notes-link:hover { filter: brightness(1.15); }
+.input:disabled, .select:disabled { opacity: .55; cursor: not-allowed; }
+
+html[data-density="compact"] .page { gap: 10px; }
+html[data-density="compact"] .page-title { font-size: 22px; }
+html[data-density="compact"] .settings-grid { gap: 9px; }
+html[data-density="compact"] .settings-card { padding: 10px 12px; }
+html[data-density="compact"] .setting-row { padding: 6px 0; }
+html[data-density="compact"] .card-head { margin-bottom: 7px; }
+html[data-density="compact"] .nav-item { padding: 6px 9px; }
+html[data-density="compact"] .task-row { padding: 7px 9px; }
+html[data-density="compact"] .note-item { padding: 5px 7px; }
+html[data-density="compact"] .notes-list { padding: 8px; }
+html[data-density="compact"] .note-main { padding: 11px 12px; }
+html[data-density="compact"] .modal-body { padding: 10px 13px; }
+html[data-density="compact"] .form { gap: 8px; }
+
+html[data-motion="off"] *, html[data-motion="off"] *::before, html[data-motion="off"] *::after {
+  animation-duration: .001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: .001ms !important;
+  scroll-behavior: auto !important;
+}
+html[data-motion="off"] .view-enter { animation: none !important; opacity: 1 !important; transform: none !important; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: .001ms !important;

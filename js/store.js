@@ -43,6 +43,11 @@ const BASE_SETTINGS = {
   workMins: 25,
   breakMins: 5,
   longBreakMins: 15,
+  showNowLine: true,
+  compact: false,
+  reduceMotion: false,
+  defaultCatId: '',
+  defaultReminder: 10,
 };
 
 function baseUi() {
@@ -52,6 +57,7 @@ function baseUi() {
     dayDate: dateKey(new Date()),
     hiddenCats: [],
     noteDate: dateKey(new Date()),
+    noteToday: '',
     taskFilter: 'todo',
     taskQuery: '',
     trayOpen: true,
@@ -150,6 +156,22 @@ function sampleData() {
   return { events, tasks, notes, focusSessions };
 }
 
+function normalizeEvents(list) {
+  const today = dateKey(new Date());
+  return (Array.isArray(list) ? list : []).map((item) => {
+    const event = { ...item };
+    if (event.repeat === 'weekly' || event.repeat === 'daily') {
+      event.exdates = Array.isArray(event.exdates) ? event.exdates : [];
+      event.overrides = event.overrides && typeof event.overrides === 'object' && !Array.isArray(event.overrides)
+        ? event.overrides
+        : {};
+      if (!event.originDate) event.originDate = today;
+      event.date = null;
+    }
+    return event;
+  });
+}
+
 function defaultState(withSample = true) {
   const base = {
     version: 1,
@@ -163,7 +185,8 @@ function defaultState(withSample = true) {
     createdAt: Date.now(),
   };
   if (!withSample) return base;
-  return { ...base, ...sampleData() };
+  const sample = sampleData();
+  return { ...base, ...sample, events: normalizeEvents(sample.events) };
 }
 
 function pickData(state) {
@@ -193,7 +216,7 @@ function load() {
       ...saved,
       settings: { ...BASE_SETTINGS, ...(saved.settings || {}) },
       ui: { ...baseUi(), ...(saved.ui || {}) },
-      events: Array.isArray(saved.events) ? saved.events : [],
+      events: normalizeEvents(saved.events),
       tasks: Array.isArray(saved.tasks) ? saved.tasks : [],
       categories: Array.isArray(saved.categories) && saved.categories.length ? saved.categories : DEFAULT_CATEGORIES.map((c) => ({ ...c })),
       notes: saved.notes && typeof saved.notes === 'object' ? saved.notes : {},
@@ -307,7 +330,7 @@ export function replaceAll(data) {
     ...defaultState(false),
     settings: { ...BASE_SETTINGS, ...(data.settings || {}) },
     ui: { ...baseUi(), ...(data.ui || {}) },
-    events: Array.isArray(data.events) ? data.events : [],
+    events: normalizeEvents(data.events),
     tasks: Array.isArray(data.tasks) ? data.tasks : [],
     categories: Array.isArray(data.categories) && data.categories.length ? data.categories : DEFAULT_CATEGORIES.map((c) => ({ ...c })),
     notes: data.notes && typeof data.notes === 'object' ? data.notes : {},
@@ -359,6 +382,29 @@ export function catColor(id) {
   return (cat && COLORS[cat.color]) || COLORS.slate;
 }
 
+/** True when the date is the original block of a repeating event. */
+export function isOriginalOccurrence(event, key) {
+  if (!event || (event.repeat !== 'daily' && event.repeat !== 'weekly')) return true;
+  return !event.originDate || event.originDate === key;
+}
+
+/** Event values for one day: base values merged with that day's override. */
+export function eventForOccurrence(event, key) {
+  if (!event || (event.repeat !== 'daily' && event.repeat !== 'weekly')) return event;
+  const override = event.overrides && event.overrides[key];
+  if (!override) return event;
+  return {
+    ...event,
+    ...override,
+    id: event.id,
+    repeat: event.repeat,
+    weekday: event.weekday,
+    originDate: event.originDate,
+    exdates: event.exdates,
+    overrides: event.overrides,
+  };
+}
+
 function makeInstance(event, date) {
   const key = dateKey(date);
   return {
@@ -380,7 +426,13 @@ export function instancesForDate(target, date) {
     if (event.repeat === 'weekly' || event.repeat === 'daily') {
       if (event.repeat === 'weekly' && event.weekday !== weekday) continue;
       if ((event.exdates || []).includes(key)) continue;
-      out.push(makeInstance(event, date));
+      const override = !!(event.overrides && event.overrides[key]);
+      const inst = makeInstance(eventForOccurrence(event, key), date);
+      inst.baseEvent = event;
+      inst.isOverride = override;
+      inst.overrideDate = override ? key : null;
+      inst.isOriginal = isOriginalOccurrence(event, key);
+      out.push(inst);
     } else if (event.date === key) {
       out.push(makeInstance(event, date));
     }

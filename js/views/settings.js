@@ -1,14 +1,23 @@
 /* Preferences, categories, notifications and data tools. */
 
-import * as store from '../store.js';
+import * as store from '../store.js?v=2';
 import { icon, pageHead, toast, confirmDialog, beep } from '../ui.js';
-import { importIcsFile } from '../ics.js';
+import { importIcsFile } from '../ics.js?v=2';
 import {
   dateKey, parseKey, timeInputValue, parseTimeValue, downloadFile, readFileText,
   esc, pad2, addDays, DAY_NAMES,
 } from '../util.js';
 
 const ACCENTS = ['indigo', 'violet', 'blue', 'teal', 'emerald', 'amber', 'rose'];
+const REMINDER_OPTIONS = [
+  ['', 'No reminder'],
+  ['0', 'At start time'],
+  ['5', '5 minutes before'],
+  ['10', '10 minutes before'],
+  ['15', '15 minutes before'],
+  ['30', '30 minutes before'],
+  ['60', '1 hour before'],
+];
 
 function icsEscape(value) {
   return String(value || '')
@@ -112,6 +121,19 @@ export function renderSettings(root, state) {
           </div>
           ${toggleRow({ label: '24-hour time', hint: '09:30 instead of 9:30 AM', setting: 'hour24', value: s.hour24 })}
           ${toggleRow({ label: 'Show weekends', hint: 'Hide Saturday and Sunday', setting: 'showWeekends', value: s.showWeekends })}
+          <div class="setting-row">
+            <div class="setting-text"><strong>Default category</strong><small>New events start in this category</small></div>
+            <select class="select select-sm" data-setting="defaultCatId">
+              <option value="">First category</option>
+              ${state.categories.map((c) => `<option value="${c.id}" ${s.defaultCatId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="setting-row">
+            <div class="setting-text"><strong>Default reminder</strong><small>For new events</small></div>
+            <select class="select select-sm" data-setting="defaultReminder" data-type="nullable-int">
+              ${REMINDER_OPTIONS.map(([v, label]) => `<option value="${v}" ${String(s.defaultReminder ?? '') === v ? 'selected' : ''}>${label}</option>`).join('')}
+            </select>
+          </div>
         </div>
 
         <div class="card settings-card">
@@ -128,6 +150,8 @@ export function renderSettings(root, state) {
               ${ACCENTS.map((a) => `<button type="button" class="accent-swatch ${s.accent === a ? 'is-active' : ''}" data-accent="${a}" style="--swatch:${store.COLORS[a]}" aria-label="${a}">${s.accent === a ? icon('check') : ''}</button>`).join('')}
             </div>
           </div>
+          ${toggleRow({ label: 'Compact mode', hint: 'Tighter spacing fits more on screen', setting: 'compact', value: s.compact })}
+          ${toggleRow({ label: 'Reduce motion', hint: 'Turn off animations and transitions', setting: 'reduceMotion', value: s.reduceMotion })}
         </div>
 
         <div class="card settings-card">
@@ -156,6 +180,7 @@ export function renderSettings(root, state) {
             <div class="setting-text"><strong>Overlap layout</strong><small>Conflicting blocks sit side by side</small></div>
             <span class="badge-soft">Automatic</span>
           </div>
+          ${toggleRow({ label: 'Current time line', hint: 'Red line on today’s timetable', setting: 'showNowLine', value: s.showNowLine !== false })}
         </div>
 
         <div class="card settings-card">
@@ -281,6 +306,7 @@ function mount(root) {
       const type = el.dataset.type;
       let value = el.value;
       if (type === 'int' || type === 'number') value = Number(value);
+      if (type === 'nullable-int') value = value === '' ? null : Number(value);
       if (type === 'time') value = parseTimeValue(value);
       if (value == null || (typeof value === 'number' && Number.isNaN(value))) return;
       applySetting(key, value);

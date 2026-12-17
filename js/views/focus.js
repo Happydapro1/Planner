@@ -1,6 +1,6 @@
 /* Focus timer with session logging, task linking and streaks. */
 
-import * as store from '../store.js';
+import * as store from '../store.js?v=2';
 import { icon, pageHead, toast, beep } from '../ui.js';
 import { uid, dateKey, addDays, timeLabel, esc, durationLabel, pluralize } from '../util.js';
 

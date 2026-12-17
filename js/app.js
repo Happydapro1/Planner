@@ -1,17 +1,17 @@
 /* App shell: navigation, topbar, shortcuts and reminder engine. */
 
-import * as store from './store.js';
+import * as store from './store.js?v=2';
 import { ICON, icon, toast, beep } from './ui.js';
-import { renderWeek } from './views/week.js?v=9';
-import { renderTasks } from './views/tasks.js';
-import { renderNotes } from './views/notes.js?v=7';
-import { renderFocus, isFocusTimerRunning } from './views/focus.js';
+import { renderWeek } from './views/week.js?v=10';
+import { renderTasks } from './views/tasks.js?v=2';
+import { renderNotes } from './views/notes.js?v=8';
+import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=2';
 import { renderMusic, toggleMusicPlayback } from './views/music.js?v=7';
-import { renderStats } from './views/stats.js';
-import { renderSettings } from './views/settings.js';
-import { openPalette, openShortcuts } from './palette.js';
-import { openEventModal } from './event-modal.js';
-import { openTaskModal } from './task-modal.js';
+import { renderStats } from './views/stats.js?v=2';
+import { renderSettings } from './views/settings.js?v=2';
+import { openPalette, openShortcuts } from './palette.js?v=2';
+import { openEventModal } from './event-modal.js?v=8';
+import { openTaskModal } from './task-modal.js?v=2';
 import {
   dateKey, parseKey, addDays, startOfWeek, weekDates, durationLabel, clamp,
   snapMinutes, greeting, DAY_SHORT, timeLabel, formatLongDate,
@@ -40,6 +40,8 @@ function applyTheme(state) {
     : s.theme;
   document.documentElement.dataset.theme = resolved;
   document.documentElement.dataset.accent = s.accent;
+  document.documentElement.dataset.density = s.compact ? 'compact' : 'comfortable';
+  document.documentElement.dataset.motion = s.reduceMotion ? 'off' : 'on';
   document.documentElement.style.setProperty('--accent', store.COLORS[s.accent] || store.COLORS.indigo);
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', resolved === 'light' ? '#f4f6fb' : '#080b11');
@@ -356,6 +358,20 @@ document.addEventListener('keydown', (e) => {
 
 window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
   if (store.get().settings.theme === 'system') applyTheme(store.get());
+});
+
+/* Refresh date-based views when the clock passes midnight. */
+let lastDayKey = dateKey(new Date());
+function checkDayRollover() {
+  const key = dateKey(new Date());
+  if (key === lastDayKey) return;
+  if (document.querySelector('.modal-backdrop')) return;
+  lastDayKey = key;
+  render();
+}
+setInterval(checkDayRollover, 30000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) checkDayRollover();
 });
 
 store.subscribe(render);

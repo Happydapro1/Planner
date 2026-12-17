@@ -1,12 +1,12 @@
 /* Week / day timetable grid and agenda view. */
 
-import * as store from '../store.js';
+import * as store from '../store.js?v=2';
 import { icon, pageHead, toast } from '../ui.js';
-import { openEventModal } from '../event-modal.js?v=7';
-import { openTaskModal } from '../task-modal.js';
-import { scheduleTask } from '../schedule.js';
+import { openEventModal } from '../event-modal.js?v=8';
+import { openTaskModal } from '../task-modal.js?v=2';
+import { scheduleTask } from '../schedule.js?v=2';
 import {
-  dateKey, parseKey, addDays, startOfWeek, timeLabel, durationLabel, esc, formatRange,
+  uid, dateKey, parseKey, addDays, startOfWeek, timeLabel, durationLabel, esc, formatRange,
   isToday, clamp, snapMinutes, greeting, formatLongDate, DAY_SHORT, DAY_NAMES,
   formatShortDate, minutesNow,
 } from '../util.js';
@@ -293,7 +293,7 @@ export function renderWeek(root, state) {
       const instances = layoutDay(visible(map[key]));
       instances.forEach((inst) => instByKey.set(inst.key, inst));
       const now = new Date();
-      const nowLine = isToday(date) && minutesNow() >= s.dayStart && minutesNow() <= s.dayEnd
+      const nowLine = s.showNowLine !== false && isToday(date) && minutesNow() >= s.dayStart && minutesNow() <= s.dayEnd
         ? `<div class="now-line" style="top:${((minutesNow() - s.dayStart) / (s.dayEnd - s.dayStart)) * 100}%"><span></span></div>`
         : '';
       return `
@@ -588,7 +588,7 @@ function mount(root, state, dates) {
         start,
         end: start + dur,
         exdates: [],
-        reminder: 10,
+        reminder: state.settings.defaultReminder ?? null,
         location: '',
         notes: task.notes || '',
         taskId: task.id,
@@ -666,25 +666,66 @@ function onDragEnd() {
   const target = ds.target;
   if (!target || !target.date) return;
   const s = ds.settings;
+  const base = ds.inst.baseEvent || ds.inst.event;
+  const recurring = base.repeat === 'weekly' || base.repeat === 'daily';
+  const occurrenceKey = ds.inst.dateKey;
+  const targetKey = dateKey(target.date);
+  const isOriginal = !recurring || store.isOriginalOccurrence(base, occurrenceKey);
+  const eff = ds.inst.event;
   store.mutate((st) => {
     const ev = st.events.find((x) => x.id === ds.inst.id);
     if (!ev) return;
+    if (recurring && !isOriginal) {
+      if (!ds.resize && targetKey !== occurrenceKey) {
+        // Moving one day to another date makes a single block and hides the old day.
+        ev.exdates = Array.from(new Set([...(ev.exdates || []), occurrenceKey]));
+        if (ev.overrides) delete ev.overrides[occurrenceKey];
+        st.events.push({
+          id: uid('ev'),
+          title: eff.title,
+          catId: eff.catId,
+          repeat: 'once',
+          date: targetKey,
+          weekday: target.date.getDay(),
+          start: target.start,
+          end: target.end,
+          exdates: [],
+          reminder: eff.reminder ?? null,
+          location: eff.location || '',
+          notes: eff.notes || '',
+          ...(eff.taskId ? { taskId: eff.taskId } : {}),
+        });
+        return;
+      }
+      ev.overrides = ev.overrides || {};
+      ev.overrides[occurrenceKey] = {
+        ...(ev.overrides[occurrenceKey] || {}),
+        start: target.start,
+        end: target.end,
+      };
+      return;
+    }
     ev.start = target.start;
     ev.end = target.end;
-    if (ev.repeat === 'weekly' || ev.repeat === 'daily') {
+    if (recurring) {
       ev.weekday = target.date.getDay();
       ev.date = null;
+      ev.originDate = targetKey;
+      ev.overrides = {};
     } else {
-      ev.date = dateKey(target.date);
+      ev.date = targetKey;
       ev.weekday = target.date.getDay();
     }
   });
   const label = `${target.date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}, ${timeLabel(target.start, s.hour24)}–${timeLabel(target.end, s.hour24)}`;
-  const movedLabel = ds.inst.event.repeat === 'weekly'
-    ? 'Moved (all weeks)'
-    : ds.inst.event.repeat === 'daily'
-      ? 'Moved (every day)'
-      : 'Moved';
+  const verb = ds.resize ? 'Resized' : 'Moved';
+  const movedLabel = recurring && !isOriginal
+    ? `${verb} this ${base.repeat === 'daily' ? 'day' : 'week'}`
+    : base.repeat === 'weekly'
+      ? `${verb} (all weeks)`
+      : base.repeat === 'daily'
+        ? `${verb} (every day)`
+        : verb;
   toast(`${movedLabel}: ${label}`, {
     type: 'success',
     action: { label: 'Undo', onClick: () => store.undo() },

@@ -1,9 +1,9 @@
 /* Daily notes with autosave, search and a same-day context panel. */
 
-import * as store from '../store.js';
+import * as store from '../store.js?v=2';
 import { icon, pageHead, toast, confirmDialog, beep } from '../ui.js';
-import { openEventModal } from '../event-modal.js';
-import { openTaskModal } from '../task-modal.js';
+import { openEventModal } from '../event-modal.js?v=8';
+import { openTaskModal } from '../task-modal.js?v=2';
 import {
   dateKey, parseKey, esc, formatLongDate, isToday, timeLabel, diffDays,
 } from '../util.js';
@@ -62,7 +62,15 @@ function noteList(state, selected) {
 }
 
 export function renderNotes(root, state) {
-  const selected = state.ui.noteDate || dateKey(new Date());
+  const todayKey = dateKey(new Date());
+  let selected = state.ui.noteDate || todayKey;
+  // On a new day, an empty note left on an old date jumps to today by itself.
+  if ((state.ui.noteToday || '') !== todayKey) {
+    const selectedDraft = drafts.has(selected) ? drafts.get(selected) : (state.notes[selected] || '');
+    const jumpToToday = selected < todayKey && !String(selectedDraft).trim();
+    if (jumpToToday) selected = todayKey;
+    store.setUi({ noteToday: todayKey, ...(jumpToToday ? { noteDate: todayKey } : {}) });
+  }
   const date = parseKey(selected) || new Date();
   const text = drafts.has(selected) ? drafts.get(selected) : (state.notes[selected] || '');
   const instances = store.instancesForDate(state, date);
@@ -305,8 +313,8 @@ function mount(root, state, selected, date) {
 
   root.querySelectorAll('[data-ctx-event]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const ev = store.get().events.find((x) => x.id === btn.dataset.ctxEvent);
-      if (ev) openEventModal({ event: ev, date });
+      const inst = store.instancesForDate(store.get(), date).find((x) => x.id === btn.dataset.ctxEvent);
+      if (inst) openEventModal({ event: inst.event, date });
     });
   });
   root.querySelectorAll('[data-ctx-task]').forEach((btn) => {

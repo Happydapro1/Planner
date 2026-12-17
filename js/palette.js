@@ -6,7 +6,7 @@ import { openEventModal } from './event-modal.js?v=8';
 import { openTaskModal } from './task-modal.js?v=2';
 import { scheduleTask } from './schedule.js?v=2';
 import { importIcsFile } from './ics.js?v=2';
-import { openMp3Picker } from './views/music.js?v=7';
+import { openMp3Picker } from './views/music.js?v=8';
 import {
   dateKey, parseKey, addDays, startOfWeek, timeLabel, esc, clamp, snapMinutes,
   formatShortDate, downloadFile, DAY_SHORT,

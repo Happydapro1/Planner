@@ -1329,7 +1329,22 @@ function mount(root) {
     runSearch(input ? input.value : '');
   });
 
-  input?.addEventListener('input', paintChips);
+  input?.addEventListener('input', () => {
+    mem.query = input.value;
+    saveMem();
+    if (!input.value.trim()) {
+      // Clearing the box also clears the old search and its results.
+      searchSeq += 1;
+      search.ran = false;
+      search.query = '';
+      search.results = [];
+      search.error = '';
+      search.loading = false;
+      paintSearch();
+    } else {
+      paintChips();
+    }
+  });
 
   root.querySelectorAll('[data-chip]').forEach((chip) => {
     chip.addEventListener('click', () => {

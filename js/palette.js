@@ -9,8 +9,10 @@ import { importIcsFile } from './ics.js?v=3';
 import { openMp3Picker } from './views/music.js?v=8';
 import {
   dateKey, parseKey, addDays, startOfWeek, timeLabel, esc, clamp, snapMinutes,
-  formatShortDate, downloadFile, DAY_SHORT,
+  formatShortDate, formatLongDate, downloadFile, DAY_SHORT,
 } from './util.js';
+
+const PRIO_TEXT = ['Low', 'Medium', 'High'];
 
 function nextDateFor(event) {
   if (event.repeat === 'daily') return new Date();
@@ -90,42 +92,117 @@ function commands() {
   ];
 }
 
+function textScore(value, q) {
+  const text = String(value || '').toLowerCase();
+  if (!text) return 3;
+  if (text === q) return 0;
+  if (text.startsWith(q)) return 1;
+  if (text.includes(q)) return 2;
+  return 3;
+}
+
+function noteSnippet(text, q) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  const at = clean.toLowerCase().indexOf(q);
+  if (at <= 24) {
+    const head = clean.slice(0, 64);
+    return head.length < clean.length ? `${head}…` : head;
+  }
+  const start = Math.max(0, at - 24);
+  const end = Math.min(clean.length, start + 72);
+  return `${start > 0 ? '…' : ''}${clean.slice(start, end)}${end < clean.length ? '…' : ''}`;
+}
+
 function searchRecords(query) {
   const state = store.get();
   const q = query.trim().toLowerCase();
   if (!q) return [];
   const results = [];
+  const catName = (id) => store.categoryById(id)?.name || '';
 
-  for (const event of state.events) {
-    if (!event.title.toLowerCase().includes(q)) continue;
+  const events = state.events
+    .map((event) => ({
+      event,
+      score: Math.min(
+        textScore(event.title, q),
+        textScore(event.location, q),
+        textScore(event.notes, q),
+        textScore(catName(event.catId), q),
+      ),
+    }))
+    .filter((x) => x.score < 3)
+    .sort((a, b) => a.score - b.score)
+    .slice(0, 6);
+  for (const { event } of events) {
     const date = nextDateFor(event);
+    const when = event.repeat === 'weekly'
+      ? `Every ${DAY_SHORT[event.weekday]}`
+      : event.repeat === 'daily'
+        ? 'Every day'
+        : formatShortDate(date);
+    const category = catName(event.catId);
     results.push({
+      section: 'Events',
       icon: 'calendar',
       label: event.title,
-      hint: `${event.repeat === 'weekly' ? `Every ${DAY_SHORT[event.weekday]}` : event.repeat === 'daily' ? 'Every day' : formatShortDate(date)} · ${timeLabel(event.start, state.settings.hour24)}`,
+      hint: `${when} · ${timeLabel(event.start, state.settings.hour24)}${event.location ? ` · ${event.location}` : ''}${category ? ` · ${category}` : ''}`,
       run: () => openEventModal({ event, date }),
     });
   }
-  for (const task of state.tasks) {
-    if (!(task.title.toLowerCase().includes(q) || (task.notes || '').toLowerCase().includes(q))) continue;
+
+  const tasks = state.tasks
+    .map((task) => {
+      const subText = (task.subtasks || []).map((s) => s.title).join(' ');
+      return {
+        task,
+        score: Math.min(
+          textScore(task.title, q),
+          textScore(task.notes, q),
+          textScore(subText, q),
+          textScore(catName(task.catId), q),
+        ),
+      };
+    })
+    .filter((x) => x.score < 3)
+    .sort((a, b) => a.score - b.score)
+    .slice(0, 6);
+  for (const { task } of tasks) {
+    const status = task.done
+      ? 'Completed'
+      : task.due
+        ? `Due ${formatShortDate(parseKey(task.due))}`
+        : 'No due date';
+    const priority = PRIO_TEXT[Number(task.priority) || 0] || 'Low';
     results.push({
+      section: 'Tasks',
       icon: 'tasks',
       label: task.title,
-      hint: task.done ? 'Completed task' : task.due ? `Due ${formatShortDate(parseKey(task.due))}` : 'Task',
+      hint: `${status} · ${priority} priority`,
       run: () => openTaskModal({ task }),
     });
   }
-  for (const [key, text] of Object.entries(state.notes)) {
-    if (!String(text).toLowerCase().includes(q)) continue;
-    const snippet = String(text).replace(/\s+/g, ' ').slice(0, 60);
+
+  const notes = Object.entries(state.notes)
+    .map(([key, text]) => {
+      const raw = String(text || '');
+      const date = parseKey(key);
+      const dateText = date ? formatLongDate(date) : '';
+      return { key, raw, score: Math.min(textScore(raw, q), textScore(dateText, q), textScore(key, q)) };
+    })
+    .filter((x) => x.score < 3 && x.raw.trim())
+    .sort((a, b) => a.score - b.score)
+    .slice(0, 6);
+  for (const { key, raw } of notes) {
+    const date = parseKey(key);
     results.push({
+      section: 'Notes',
       icon: 'note',
-      label: `Note · ${formatShortDate(parseKey(key))}`,
-      hint: snippet,
+      label: `Note · ${date ? formatLongDate(date) : key}`,
+      hint: noteSnippet(raw, q),
       run: () => store.setUi({ view: 'notes', noteDate: key }),
     });
   }
-  return results.slice(0, 12);
+  return results;
 }
 
 export function openShortcuts() {
@@ -189,35 +266,41 @@ export function openPalette() {
     setTimeout(() => item.run(), 10);
   };
 
+  const recordMarkup = (rec, index) => `
+    <button type="button" class="palette-item ${selected === index ? 'is-selected' : ''}" data-index="${index}">
+      <span class="palette-icon">${ICON[rec.icon] || ''}</span>
+      <span class="palette-text"><span class="palette-label">${esc(rec.label)}</span><span class="palette-hint">${esc(rec.hint)}</span></span>
+    </button>`;
+
   const renderList = () => {
     const query = input.value.trim();
-    const cmds = commands().filter((c) => !query || c.label.toLowerCase().includes(query.toLowerCase()) || c.hint.toLowerCase().includes(query.toLowerCase()));
+    const q = query.toLowerCase();
+    const cmds = commands().filter((c) => !query || c.label.toLowerCase().includes(q) || c.hint.toLowerCase().includes(q));
     const records = searchRecords(query);
     items = [...cmds, ...records];
     if (selected >= items.length) selected = Math.max(0, items.length - 1);
     const cmdCount = cmds.length;
+    const cmdsHtml = cmds
+      .map(
+        (cmd, i) => `
+        <button type="button" class="palette-item ${selected === i ? 'is-selected' : ''}" data-index="${i}">
+          <span class="palette-icon">${ICON[cmd.icon] || ''}</span>
+          <span class="palette-text"><span class="palette-label">${esc(cmd.label)}</span><span class="palette-hint">${esc(cmd.hint)}</span></span>
+          ${cmd.keys ? `<kbd class="palette-key">${esc(cmd.keys)}</kbd>` : ''}
+        </button>`,
+      )
+      .join('');
+    let recordsHtml = '';
+    let section = '';
+    records.forEach((rec, j) => {
+      if (rec.section !== section) {
+        section = rec.section;
+        recordsHtml += `<div class="palette-group">${esc(section)}</div>`;
+      }
+      recordsHtml += recordMarkup(rec, cmdCount + j);
+    });
     resultsEl.innerHTML = items.length
-      ? `${cmds.length ? `<div class="palette-group">Commands</div>` : ''}
-         ${cmds
-          .map(
-            (cmd, i) => `
-            <button type="button" class="palette-item ${selected === i ? 'is-selected' : ''}" data-index="${i}">
-              <span class="palette-icon">${ICON[cmd.icon] || ''}</span>
-              <span class="palette-text"><span class="palette-label">${esc(cmd.label)}</span><span class="palette-hint">${esc(cmd.hint)}</span></span>
-              ${cmd.keys ? `<kbd class="palette-key">${esc(cmd.keys)}</kbd>` : ''}
-            </button>`,
-          )
-          .join('')}
-         ${records.length ? `<div class="palette-group">Results</div>` : ''}
-         ${records
-          .map(
-            (rec, j) => `
-            <button type="button" class="palette-item ${selected === cmdCount + j ? 'is-selected' : ''}" data-index="${cmdCount + j}">
-              <span class="palette-icon">${ICON[rec.icon] || ''}</span>
-              <span class="palette-text"><span class="palette-label">${esc(rec.label)}</span><span class="palette-hint">${esc(rec.hint)}</span></span>
-            </button>`,
-          )
-          .join('')}`
+      ? `${cmds.length ? `<div class="palette-group">Commands</div>${cmdsHtml}` : ''}${recordsHtml}`
       : `<div class="palette-empty">No matches for “${esc(query)}”</div>`;
 
     resultsEl.querySelectorAll('.palette-item').forEach((el) => {

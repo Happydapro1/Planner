@@ -14,6 +14,7 @@ import {
 const HOUR_H = 56;
 const instByKey = new Map();
 let savedScroll = null;
+let liveRoot = null;
 let lastContext = '';
 let dragState = null;
 let dragTaskId = null;
@@ -390,7 +391,46 @@ export function renderWeek(root, state) {
     </section>`;
 
   root.innerHTML = html;
+  liveRoot = root;
   mount(root, state, dates);
+  refreshWeekNow();
+}
+
+/** Move the current-time line and mark the block that is running now, without a full re-render. */
+export function refreshWeekNow() {
+  const root = liveRoot;
+  if (!root || !root.isConnected) return;
+  const state = store.get();
+  if (state.ui.view !== 'week' && state.ui.view !== 'day') return;
+  const s = state.settings;
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const todayKey = dateKey(now);
+  const todayCol = root.querySelector('.day-col.is-today');
+  // Let the normal day rollover render rebuild the grid on a new day.
+  if (todayCol && todayCol.dataset.date !== todayKey) return;
+
+  let line = root.querySelector('.now-line');
+  if (s.showNowLine !== false && todayCol && nowMin >= s.dayStart && nowMin <= s.dayEnd) {
+    if (!line || line.parentElement !== todayCol) {
+      if (line) line.remove();
+      line = document.createElement('div');
+      line.className = 'now-line';
+      line.innerHTML = '<span></span>';
+      todayCol.appendChild(line);
+    }
+    line.style.top = `${((nowMin - s.dayStart) / (s.dayEnd - s.dayStart)) * 100}%`;
+  } else if (line) {
+    line.remove();
+  }
+
+  root.querySelectorAll('.ev').forEach((el) => {
+    const inst = instByKey.get(el.dataset.inst);
+    const active = !!(inst && inst.dateKey === todayKey && nowMin >= inst.start && nowMin < inst.end);
+    el.classList.toggle('is-now', active);
+    if (active) el.setAttribute('aria-current', 'time');
+    else el.removeAttribute('aria-current');
+  });
 }
 
 function mount(root, state, dates) {

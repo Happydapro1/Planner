@@ -15,25 +15,32 @@ const FILTERS = [
   ['done', 'Done'],
 ];
 
-const GROUPS = [
-  ['overdue', 'Overdue'],
-  ['today', 'Today'],
-  ['tomorrow', 'Tomorrow'],
-  ['week', 'This week'],
-  ['later', 'Later'],
-  ['someday', 'No due date'],
-  ['done', 'Completed'],
-];
+function dateHeading(date, now) {
+  const sameYear = date.getFullYear() === now.getFullYear();
+  return date.toLocaleDateString(undefined, {
+    weekday: 'short', month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }),
+  });
+}
 
-function bucketFor(task) {
-  if (task.done) return 'done';
-  if (!task.due) return 'someday';
-  const diff = diffDays(new Date(), parseKey(task.due));
-  if (diff < 0) return 'overdue';
-  if (diff === 0) return 'today';
-  if (diff === 1) return 'tomorrow';
-  if (diff <= 7) return 'week';
-  return 'later';
+function groupFor(task, now) {
+  if (task.done) return { key: 'done', label: 'Completed', order: '3', overdue: false };
+  if (!task.due) return { key: 'no-due', label: 'No due date', order: '2:no-due', overdue: false };
+  const date = parseKey(task.due);
+  const diff = diffDays(now, date);
+  const heading = dateHeading(date, now);
+  const label = diff === 0
+    ? 'Today'
+    : diff === 1
+      ? 'Tomorrow'
+      : diff < 0
+        ? `Overdue · ${heading}`
+        : heading;
+  return {
+    key: `due-${task.due}`,
+    label,
+    order: `1:${task.due}`,
+    overdue: diff < 0,
+  };
 }
 
 function matchesFilter(task, filter) {
@@ -100,23 +107,32 @@ export function renderTasks(root, state) {
   const filter = state.ui.taskFilter === 'done' ? 'done' : 'todo';
   const scheduledIds = new Set(state.events.filter((e) => e.taskId).map((e) => e.taskId));
   const filtered = tasks.filter((t) => matchesFilter(t, filter));
-  const groupsHtml = GROUPS.map(([bucket, label]) => {
-    const items = filtered.filter((t) => bucketFor(t) === bucket);
-    if (!items.length) return '';
-    items.sort((a, b) => {
-      if (bucket === 'done') return String(b.doneAt).localeCompare(String(a.doneAt));
-      if (a.due !== b.due) return String(a.due || '9999').localeCompare(String(b.due || '9999'));
-      return b.priority - a.priority;
-    });
-    return `
-      <section class="task-group" data-group="${bucket}">
-        <div class="task-group-head">
-          <h2>${label}</h2>
-          <span class="task-group-count">${items.length}</span>
-        </div>
-        <div class="task-list">${items.map((t) => taskMarkup(t, state, scheduledIds)).join('')}</div>
-      </section>`;
-  }).join('');
+  const now = new Date();
+  const groupMap = new Map();
+  for (const task of filtered) {
+    const meta = groupFor(task, now);
+    if (!groupMap.has(meta.key)) groupMap.set(meta.key, { ...meta, items: [] });
+    groupMap.get(meta.key).items.push(task);
+  }
+  const groupsHtml = Array.from(groupMap.values())
+    .sort((a, b) => a.order.localeCompare(b.order))
+    .map((group) => {
+      const items = group.items;
+      if (group.key === 'done') {
+        items.sort((a, b) => String(b.doneAt).localeCompare(String(a.doneAt)) || (b.priority || 0) - (a.priority || 0));
+      } else {
+        items.sort((a, b) => (b.priority || 0) - (a.priority || 0));
+      }
+      return `
+        <section class="task-group ${group.overdue ? 'is-overdue' : ''}" data-group="${group.key}">
+          <div class="task-group-head">
+            <h2>${esc(group.label)}</h2>
+            <span class="task-group-count">${items.length}</span>
+          </div>
+          <div class="task-list">${items.map((t) => taskMarkup(t, state, scheduledIds)).join('')}</div>
+        </section>`;
+    })
+    .join('');
 
   const emptyCopy =
     filter === 'done' ? 'Nothing completed yet. Finish something small to get going.'

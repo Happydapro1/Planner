@@ -2,14 +2,14 @@
 
 import * as store from './store.js?v=3';
 import { ICON, icon, toast, beep } from './ui.js';
-import { renderWeek } from './views/week.js?v=12';
-import { renderTasks } from './views/tasks.js?v=3';
+import { renderWeek, refreshWeekNow } from './views/week.js?v=13';
+import { renderTasks } from './views/tasks.js?v=4';
 import { renderNotes } from './views/notes.js?v=10';
 import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=3';
 import { renderMusic, toggleMusicPlayback } from './views/music.js?v=8';
 import { renderStats } from './views/stats.js?v=3';
 import { renderSettings } from './views/settings.js?v=4';
-import { openPalette, openShortcuts } from './palette.js?v=4';
+import { openPalette, openShortcuts } from './palette.js?v=5';
 import { openEventModal } from './event-modal.js?v=10';
 import { openTaskModal } from './task-modal.js?v=3';
 import {
@@ -368,10 +368,16 @@ function checkDayRollover() {
   lastDayKey = key;
   render();
 }
-setInterval(checkDayRollover, 30000);
+function refreshTimeUI() {
+  checkDayRollover();
+  refreshWeekNow();
+}
+setInterval(refreshTimeUI, 10000);
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) checkDayRollover();
+  if (!document.hidden) refreshTimeUI();
 });
+window.addEventListener('focus', refreshTimeUI);
+window.addEventListener('pageshow', refreshTimeUI);
 
 const startView = store.get().settings.startView;
 if (startView && startView !== 'last' && ['week', 'tasks', 'notes', 'focus', 'music', 'stats', 'settings'].includes(startView)) {

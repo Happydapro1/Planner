@@ -1,5 +1,6 @@
 /* Supabase Auth over REST. No external library; all requests use JSON and the public key. */
 
+export const APP_URL = 'https://planner-omega-five.vercel.app/';
 const SUPABASE_URL = 'https://pmnhsancjmkmtdotdejt.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_5_KzQu__kXI8TmzsVoxXpw_5cXpUKaZ';
 const SESSION_KEY = 'tempo.auth.session.v1';
@@ -132,6 +133,23 @@ async function api(path, { method = 'GET', body, token, headers = {} } = {}) {
     throw err;
   }
   return data;
+}
+
+function isCanonicalApp() {
+  try {
+    const current = new URL(window.location.href);
+    const app = new URL(APP_URL);
+    return current.origin === app.origin && current.pathname === app.pathname;
+  } catch {
+    return false;
+  }
+}
+
+/** Send the browser to the live app URL after a successful login or signup. */
+export function redirectToApp() {
+  if (isCanonicalApp()) return false;
+  window.location.assign(APP_URL);
+  return true;
 }
 
 export function onAuthChange(fn) {
@@ -296,7 +314,9 @@ export async function signInWithGoogle() {
   } catch {
     /* storage may be blocked; the redirect will still work for this tab only if stored */
   }
-  const redirectTo = `${window.location.origin}${window.location.pathname}`;
+  const target = new URL(APP_URL);
+  if (!isCanonicalApp()) target.searchParams.set('auth_verifier', verifier);
+  const redirectTo = target.toString();
   const url = `${SUPABASE_URL}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}&code_challenge=${encodeURIComponent(challenge)}&code_challenge_method=s256`;
   window.location.assign(url);
 }
@@ -304,7 +324,7 @@ export async function signInWithGoogle() {
 function cleanAuthUrl() {
   try {
     const url = new URL(window.location.href);
-    ['code', 'error', 'error_description', 'error_code', 'state'].forEach((k) => url.searchParams.delete(k));
+    ['code', 'error', 'error_description', 'error_code', 'state', 'auth_verifier'].forEach((k) => url.searchParams.delete(k));
     if (url.hash && url.hash.includes('access_token=')) url.hash = '';
     window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
   } catch {
@@ -338,12 +358,13 @@ export async function initAuth() {
       } catch {
         stored = null;
       }
-      if (!stored || !stored.verifier) {
+      const verifier = url.searchParams.get('auth_verifier') || (stored && stored.verifier) || '';
+      if (!verifier) {
         throw new Error('Sign-in session expired. Try Google sign-in again.');
       }
       const json = await api('/auth/v1/token?grant_type=pkce', {
         method: 'POST',
-        body: { auth_code: code, code_verifier: stored.verifier },
+        body: { auth_code: code, code_verifier: verifier },
       });
       const next = sessionFrom(json);
       if (!next) throw new Error('Could not finish sign-in. Try again.');

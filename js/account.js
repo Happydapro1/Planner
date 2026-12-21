@@ -2,8 +2,9 @@
 
 import {
   getSession, onAuthChange, initAuth, signUp, signIn, signOut, signInWithGoogle,
-} from './auth.js?v=2';
-import { getSyncInfoState, onSyncChange, syncNow } from './sync.js?v=2';
+  redirectToApp,
+} from './auth.js?v=3';
+import { getSyncInfoState, onSyncChange, syncNow, waitForInitialSync } from './sync.js?v=3';
 import { openModal, toast, confirmDialog } from './ui.js';
 import { esc } from './util.js';
 
@@ -239,6 +240,8 @@ function openAuthModal(initialTab = 'login') {
       const session = await signIn(check.values);
       modal.close();
       toast(`Welcome back, ${session.user.display_name}`, { type: 'success' });
+      await waitForInitialSync();
+      redirectToApp();
     } catch (err) {
       showFormError(loginForm, { field: '', message: (err && err.message) || 'Could not log in. Try again.' });
       setButtonBusy(loginBtn, false);
@@ -281,6 +284,8 @@ function openAuthModal(initialTab = 'login') {
       }
       modal.close();
       toast(`Welcome, ${result.session.user.display_name}`, { type: 'success' });
+      await waitForInitialSync();
+      redirectToApp();
     } catch (err) {
       showFormError(signupForm, { field: '', message: (err && err.message) || 'Could not create the account. Try again.' });
       setButtonBusy(signupBtn, false);

@@ -1,7 +1,7 @@
 /* Cloud sync for signed-in users: planner data, conflicts, and daily cloud backups. */
 
 import * as store from './store.js?v=3';
-import { getSession, onAuthChange, authFetch } from './auth.js?v=2';
+import { getSession, onAuthChange, authFetch } from './auth.js?v=3';
 import { openModal, toast } from './ui.js';
 import { dateKey } from './util.js';
 
@@ -20,6 +20,7 @@ let saveTimer = null;
 let lastPullAt = 0;
 let cloudBackupKey = '';
 let mergeOnNextInit = false;
+let initPromise = null;
 
 function getSyncInfo() {
   return {
@@ -445,7 +446,13 @@ function handleAuthChange(session, reason = 'init') {
   lastSyncedAt = 0;
   cloudBackupKey = '';
   mergeOnNextInit = reason === 'signin' || reason === 'signup';
-  initializeForUser();
+  initPromise = initializeForUser().catch(() => {});
+}
+
+/** Wait briefly for the first cloud sync, for example before a redirect. */
+export async function waitForInitialSync(maxMs = 6000) {
+  if (!uid || !initPromise) return;
+  await Promise.race([initPromise, new Promise((resolve) => setTimeout(resolve, maxMs))]);
 }
 
 export function initSync() {

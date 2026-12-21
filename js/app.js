@@ -2,7 +2,7 @@
 
 import * as store from './store.js?v=3';
 import { ICON, icon, toast, beep } from './ui.js';
-import { renderWeek, refreshWeekNow } from './views/week.js?v=15';
+import { renderWeek, refreshWeekNow } from './views/week.js?v=16';
 import { renderTasks } from './views/tasks.js?v=4';
 import { renderNotes } from './views/notes.js?v=12';
 import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=3';
@@ -12,10 +12,10 @@ import { renderSettings } from './views/settings.js?v=5';
 import { openPalette, openShortcuts } from './palette.js?v=7';
 import { openEventModal } from './event-modal.js?v=12';
 import { openTaskModal } from './task-modal.js?v=3';
-import { initAccount } from './account.js?v=2';
-import { initSync } from './sync.js?v=2';
+import { initAccount } from './account.js?v=3';
+import { initSync } from './sync.js?v=3';
 import { initBackup } from './backup.js?v=1';
-import { getSession, onAuthChange } from './auth.js?v=2';
+import { getSession, onAuthChange } from './auth.js?v=3';
 import {
   dateKey, parseKey, addDays, startOfWeek, weekDates, durationLabel, clamp,
   snapMinutes, greeting, DAY_SHORT, timeLabel, formatLongDate, esc,

@@ -120,11 +120,6 @@ function renderSidebar(state) {
       ${icon('search')}<span>Search or jump</span><kbd>⌘K</kbd>
     </button>
 
-    <button type="button" class="sidebar-theme" id="themeBtn" title="Change theme" aria-label="Change theme">
-      <span class="sidebar-theme-ico" aria-hidden="true">${document.documentElement.dataset.theme === 'light' ? ICON.moon : ICON.sun}</span>
-      <span>Change theme</span>
-    </button>
-
     <div class="sidebar-foot">
       <span class="sidebar-dot"></span>
       <span>Saved on this device</span>
@@ -141,7 +136,6 @@ function renderSidebar(state) {
     openPalette();
   });
   sidebar.querySelector('[data-sidebar-close]')?.addEventListener('click', closeSidebar);
-  sidebar.querySelector('#themeBtn')?.addEventListener('click', toggleTheme);
 }
 
 function updateTopbar(state) {
@@ -152,7 +146,7 @@ function updateTopbar(state) {
   const themeBtn = document.getElementById('themeBtn');
   if (themeBtn) {
     const resolved = document.documentElement.dataset.theme;
-    const ico = themeBtn.querySelector('.sidebar-theme-ico');
+    const ico = themeBtn.querySelector('.topbar-theme-ico');
     if (ico) ico.innerHTML = resolved === 'light' ? ICON.moon : ICON.sun;
     const switchLabel = resolved === 'light' ? 'Switch to dark theme' : 'Switch to light theme';
     themeBtn.title = switchLabel;
@@ -307,6 +301,7 @@ window.addEventListener('appinstalled', () => {
 /* ---------------------------------------------------------------- init */
 
 document.getElementById('menuBtn')?.addEventListener('click', openSidebar);
+document.getElementById('themeBtn')?.addEventListener('click', toggleTheme);
 if (scrim) scrim.addEventListener('click', closeSidebar);
 document.getElementById('searchBtn')?.addEventListener('click', () => {
   openPalette();

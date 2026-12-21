@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Tempo">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%236366f1'/%3E%3Cpath d='M8 13h16M8 18h7M8 23h10' stroke='white' stroke-width='2.2' stroke-linecap='round'/%3E%3Cpath d='M12 6v4M20 6v4' stroke='white' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E">        <link rel="stylesheet" href="css/styles.css?v=21">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%236366f1'/%3E%3Cpath d='M8 13h16M8 18h7M8 23h10' stroke='white' stroke-width='2.2' stroke-linecap='round'/%3E%3Cpath d='M12 6v4M20 6v4' stroke='white' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E">        <link rel="stylesheet" href="css/styles.css?v=22">
         <style>
           .hide-sm { display: inline; }
         </style>
@@ -31,6 +31,10 @@
       <header class="topbar">
         <button type="button" class="icon-btn only-mobile" id="menuBtn" aria-label="Open menu"></button>
         <span class="topbar-brand">Tempo</span>
+        <button type="button" class="topbar-theme" id="themeBtn" title="Change theme" aria-label="Change theme">
+          <span class="topbar-theme-ico" aria-hidden="true"></span>
+          <span class="topbar-theme-label">Change theme</span>
+        </button>
         <div class="topbar-ad" aria-label="Advertisement">
           <!-- Top Banner AD -->
           <ins class="adsbygoogle"
@@ -65,7 +69,7 @@
     <div class="noscript">Tempo needs JavaScript to run. Please enable it and reload.</div>
   </noscript>
 
-  <script type="module" src="js/app.js?v=25"></script>
+  <script type="module" src="js/app.js?v=26"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
       window.addEventListener('load', () => {

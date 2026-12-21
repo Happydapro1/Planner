@@ -2,8 +2,8 @@
 
 import {
   getSession, onAuthChange, initAuth, signUp, signIn, signOut, signInWithGoogle,
-} from './auth.js?v=1';
-import { getSyncInfoState, onSyncChange, syncNow } from './sync.js?v=1';
+} from './auth.js?v=2';
+import { getSyncInfoState, onSyncChange, syncNow } from './sync.js?v=2';
 import { openModal, toast, confirmDialog } from './ui.js';
 import { esc } from './util.js';
 
@@ -339,6 +339,15 @@ function syncLongLabel(info) {
   return 'Not signed in';
 }
 
+function avatarMarkup(user, extraClass = '') {
+  const cls = extraClass ? `account-avatar ${extraClass}` : 'account-avatar';
+  const url = String((user && user.avatar_url) || '').trim();
+  if (/^https?:\/\//i.test(url)) {
+    return `<span class="${cls}"><img src="${esc(url)}" alt="" referrerpolicy="no-referrer" loading="lazy"></span>`;
+  }
+  return `<span class="${cls}">${USER_ICON}</span>`;
+}
+
 function renderAccountButton() {
   const btn = document.getElementById('accountBtn');
   if (!btn) return;
@@ -346,19 +355,17 @@ function renderAccountButton() {
   const info = getSyncInfoState();
   if (!session || !session.user) {
     btn.classList.remove('is-signed-in');
-    btn.innerHTML = `<span class="account-avatar">${USER_ICON}</span><span class="account-label">Sign in</span>`;
+    btn.innerHTML = `${avatarMarkup(null)}<span class="account-label">Sign in</span>`;
     btn.title = 'Sign in or sign up to sync across devices';
     btn.setAttribute('aria-label', 'Sign in or sign up');
     return;
   }
   const name = session.user.display_name || session.user.email || 'Account';
-  const first = name.trim().split(/\s+/)[0].slice(0, 12) || 'Account';
-  const initial = (name.trim()[0] || 'T').toUpperCase();
   const label = syncShortLabel(info);
   btn.classList.add('is-signed-in');
-  btn.innerHTML = `<span class="account-avatar">${esc(initial)}</span><span class="account-label">${esc(first)}</span><span class="sync-dot is-${esc(info.status)}" title="${esc(label)}"></span>`;
-  btn.title = `${session.user.email} · ${label}`;
-  btn.setAttribute('aria-label', 'Account menu');
+  btn.innerHTML = `${avatarMarkup(session.user)}<span class="account-label">${esc(name)}</span><span class="sync-dot is-${esc(info.status)}" title="${esc(label)}"></span>`;
+  btn.title = `${name} · ${session.user.email} · ${label}`;
+  btn.setAttribute('aria-label', `Account menu for ${name}`);
 }
 
 function openAccountModal() {
@@ -366,7 +373,6 @@ function openAccountModal() {
   if (!session || !session.user) return;
   const info = getSyncInfoState();
   const name = session.user.display_name || 'Tempo user';
-  const initial = (name.trim()[0] || 'T').toUpperCase();
   let stop = () => {};
   const modal = openModal({
     title: 'Account',
@@ -375,7 +381,7 @@ function openAccountModal() {
     className: 'modal-account',
     body: `
       <div class="account-card">
-        <span class="account-avatar account-avatar-lg">${esc(initial)}</span>
+        ${avatarMarkup(session.user, 'account-avatar-lg')}
         <div class="account-info">
           <strong>${esc(name)}</strong>
           <span>${esc(session.user.email)}</span>

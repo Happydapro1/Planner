@@ -1,7 +1,7 @@
 /* Cloud sync for signed-in users: planner data, conflicts, and daily cloud backups. */
 
 import * as store from './store.js?v=3';
-import { getSession, onAuthChange, authFetch } from './auth.js?v=1';
+import { getSession, onAuthChange, authFetch } from './auth.js?v=2';
 import { openModal, toast } from './ui.js';
 import { dateKey } from './util.js';
 
@@ -19,6 +19,7 @@ let initializing = false;
 let saveTimer = null;
 let lastPullAt = 0;
 let cloudBackupKey = '';
+let mergeOnNextInit = false;
 
 function getSyncInfo() {
   return {
@@ -78,6 +79,65 @@ function normalizePayload(payload) {
 
 function hashPayload(payload) {
   return stableStringify(normalizePayload(payload));
+}
+
+function cloneJson(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function mergeById(remoteList, localList) {
+  const out = [];
+  const seen = new Map();
+  const put = (item) => {
+    if (!item || typeof item !== 'object') return;
+    const copy = cloneJson(item);
+    if (copy.id == null) {
+      out.push(copy);
+      return;
+    }
+    const key = String(copy.id);
+    if (seen.has(key)) out[seen.get(key)] = copy;
+    else {
+      seen.set(key, out.length);
+      out.push(copy);
+    }
+  };
+  for (const item of Array.isArray(remoteList) ? remoteList : []) put(item);
+  for (const item of Array.isArray(localList) ? localList : []) put(item);
+  return out;
+}
+
+function mergeNotes(remoteNotes, localNotes) {
+  const out = { ...cloneJson(remoteNotes || {}) };
+  for (const [key, value] of Object.entries(localNotes || {})) {
+    const localText = String(value ?? '');
+    if (!localText.trim()) {
+      if (!(key in out)) out[key] = localText;
+      continue;
+    }
+    const remoteText = String(out[key] ?? '');
+    if (!remoteText.trim() || remoteText === localText) out[key] = localText;
+    else if (localText.includes(remoteText)) out[key] = localText;
+    else if (remoteText.includes(localText)) out[key] = remoteText;
+    else out[key] = `${remoteText}\n\n${localText}`;
+  }
+  return out;
+}
+
+/** Import this device's planner into the account without dropping cloud items. */
+function mergeLocalIntoRemote(row, local) {
+  const remote = normalizePayload({ data: row.data, settings: row.settings });
+  const mine = normalizePayload(local);
+  return {
+    data: {
+      events: mergeById(remote.data.events, mine.data.events),
+      tasks: mergeById(remote.data.tasks, mine.data.tasks),
+      categories: mergeById(remote.data.categories, mine.data.categories),
+      focusSessions: mergeById(remote.data.focusSessions, mine.data.focusSessions),
+      notes: mergeNotes(remote.data.notes, mine.data.notes),
+    },
+    settings: { ...cloneJson(remote.settings), ...cloneJson(mine.settings) },
+  };
 }
 
 function localSnapshot() {
@@ -233,6 +293,8 @@ function scheduleSave() {
 
 async function initializeForUser() {
   if (!uid || initializing) return;
+  const shouldMerge = mergeOnNextInit;
+  mergeOnNextInit = false;
   initializing = true;
   readyForSync = false;
   const targetUid = uid;
@@ -254,6 +316,15 @@ async function initializeForUser() {
         readyForSync = true;
         setStatus('synced');
         ensureCloudBackup(row.data, row.settings);
+      } else if (shouldMerge && !isEmptyPayload(local)) {
+        const merged = mergeLocalIntoRemote(row, local);
+        applyingRemote = true;
+        try {
+          store.replaceAll({ ...merged.data, settings: merged.settings, ui: store.ui() });
+        } finally {
+          applyingRemote = false;
+        }
+        await pushPayload(localSnapshot());
       } else if (isEmptyPayload(local)) {
         applyRemote(row);
         lastSyncedAt = Date.now();
@@ -354,10 +425,11 @@ function resetSyncState() {
   lastRemoteUpdatedAt = '';
   lastSyncedAt = 0;
   cloudBackupKey = '';
+  mergeOnNextInit = false;
   setStatus('signed-out');
 }
 
-function handleAuthChange(session) {
+function handleAuthChange(session, reason = 'init') {
   if (!session || !session.user || !session.user.id) {
     resetSyncState();
     return;
@@ -372,6 +444,7 @@ function handleAuthChange(session) {
   lastRemoteUpdatedAt = '';
   lastSyncedAt = 0;
   cloudBackupKey = '';
+  mergeOnNextInit = reason === 'signin' || reason === 'signup';
   initializeForUser();
 }
 

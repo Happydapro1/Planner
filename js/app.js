@@ -2,22 +2,23 @@
 
 import * as store from './store.js?v=3';
 import { ICON, icon, toast, beep } from './ui.js';
-import { renderWeek, refreshWeekNow } from './views/week.js?v=14';
+import { renderWeek, refreshWeekNow } from './views/week.js?v=15';
 import { renderTasks } from './views/tasks.js?v=4';
-import { renderNotes } from './views/notes.js?v=11';
+import { renderNotes } from './views/notes.js?v=12';
 import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=3';
 import { renderMusic, toggleMusicPlayback } from './views/music.js?v=8';
 import { renderStats } from './views/stats.js?v=3';
 import { renderSettings } from './views/settings.js?v=5';
-import { openPalette, openShortcuts } from './palette.js?v=6';
-import { openEventModal } from './event-modal.js?v=11';
+import { openPalette, openShortcuts } from './palette.js?v=7';
+import { openEventModal } from './event-modal.js?v=12';
 import { openTaskModal } from './task-modal.js?v=3';
-import { initAccount } from './account.js?v=1';
-import { initSync } from './sync.js?v=1';
+import { initAccount } from './account.js?v=2';
+import { initSync } from './sync.js?v=2';
 import { initBackup } from './backup.js?v=1';
+import { getSession, onAuthChange } from './auth.js?v=2';
 import {
   dateKey, parseKey, addDays, startOfWeek, weekDates, durationLabel, clamp,
-  snapMinutes, greeting, DAY_SHORT, timeLabel, formatLongDate,
+  snapMinutes, greeting, DAY_SHORT, timeLabel, formatLongDate, esc,
 } from './util.js';
 
 const viewRoot = document.getElementById('view');
@@ -65,7 +66,9 @@ function renderSidebar(state) {
   const openTasks = state.tasks.filter((t) => !t.done).length;
   const summary = weekSummary(state);
   const view = state.ui.view;
-  const name = state.settings.name;
+  const account = getSession();
+  const accountName = account && account.user ? String(account.user.display_name || '').trim() : '';
+  const name = accountName || state.settings.name;
 
   sidebar.innerHTML = `
     <div class="sidebar-top">
@@ -83,7 +86,7 @@ function renderSidebar(state) {
     </div>
 
     <div class="sidebar-today">
-      <div class="st-eyebrow">${greeting(today)}${name ? `, ${name}` : ''}</div>
+      <div class="st-eyebrow">${greeting(today)}${name ? `, ${esc(name)}` : ''}</div>
       <div class="st-date">${today.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</div>
       <div class="st-stats">
         <span><strong>${snap.instances.length}</strong> blocks</span>
@@ -117,6 +120,11 @@ function renderSidebar(state) {
       ${icon('search')}<span>Search or jump</span><kbd>⌘K</kbd>
     </button>
 
+    <button type="button" class="sidebar-theme" id="themeBtn" title="Change theme" aria-label="Change theme">
+      <span class="sidebar-theme-ico" aria-hidden="true">${document.documentElement.dataset.theme === 'light' ? ICON.moon : ICON.sun}</span>
+      <span>Change theme</span>
+    </button>
+
     <div class="sidebar-foot">
       <span class="sidebar-dot"></span>
       <span>Saved on this device</span>
@@ -133,6 +141,7 @@ function renderSidebar(state) {
     openPalette();
   });
   sidebar.querySelector('[data-sidebar-close]')?.addEventListener('click', closeSidebar);
+  sidebar.querySelector('#themeBtn')?.addEventListener('click', toggleTheme);
 }
 
 function updateTopbar(state) {
@@ -143,8 +152,11 @@ function updateTopbar(state) {
   const themeBtn = document.getElementById('themeBtn');
   if (themeBtn) {
     const resolved = document.documentElement.dataset.theme;
-    themeBtn.innerHTML = resolved === 'light' ? ICON.moon : ICON.sun;
-    themeBtn.title = resolved === 'light' ? 'Switch to dark theme' : 'Switch to light theme';
+    const ico = themeBtn.querySelector('.sidebar-theme-ico');
+    if (ico) ico.innerHTML = resolved === 'light' ? ICON.moon : ICON.sun;
+    const switchLabel = resolved === 'light' ? 'Switch to dark theme' : 'Switch to light theme';
+    themeBtn.title = switchLabel;
+    themeBtn.setAttribute('aria-label', `Change theme. ${switchLabel}`);
   }
 }
 
@@ -299,7 +311,6 @@ if (scrim) scrim.addEventListener('click', closeSidebar);
 document.getElementById('searchBtn')?.addEventListener('click', () => {
   openPalette();
 });
-document.getElementById('themeBtn')?.addEventListener('click', toggleTheme);
 document.getElementById('undoBtn')?.addEventListener('click', () => {
   if (store.undo()) toast('Undone', { type: 'info' });
 });
@@ -310,7 +321,6 @@ document.getElementById('redoBtn')?.addEventListener('click', () => {
 document.getElementById('menuBtn').innerHTML = ICON.menu;
 document.getElementById('undoBtn').innerHTML = ICON.undo;
 document.getElementById('redoBtn').innerHTML = ICON.redo;
-document.getElementById('themeBtn').innerHTML = ICON.sun;
 
 document.addEventListener('keydown', (e) => {
   const meta = e.metaKey || e.ctrlKey;
@@ -389,6 +399,7 @@ if (startView && startView !== 'last' && ['week', 'tasks', 'notes', 'focus', 'mu
 
 initBackup();
 store.subscribe(render);
+onAuthChange(() => render());
 render();
 initAccount();
 initSync();

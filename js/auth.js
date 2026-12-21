@@ -32,10 +32,10 @@ function saveSession(next) {
   }
 }
 
-function emit() {
+function emit(reason = 'session') {
   for (const fn of listeners) {
     try {
-      fn(session);
+      fn(session, reason);
     } catch (err) {
       console.error('Auth listener failed', err);
     }
@@ -178,7 +178,7 @@ export async function signUp({ email, password, displayName, termsAccepted, priv
   if (!next) return { needsConfirmation: true };
   saveSession(next);
   await upsertProfile(next).catch(() => {});
-  emit();
+  emit('signup');
   return { session: next, needsConfirmation: false };
 }
 
@@ -191,7 +191,7 @@ export async function signIn({ email, password }) {
   if (!next) throw new Error('Could not start your session. Try again.');
   saveSession(next);
   await upsertProfile(next).catch(() => {});
-  emit();
+  emit('signin');
   return next;
 }
 
@@ -214,7 +214,7 @@ function refreshOnce() {
     refreshPromise = doRefresh()
       .catch((err) => {
         saveSession(null);
-        emit();
+        emit('expired');
         throw err;
       })
       .finally(() => {
@@ -260,7 +260,7 @@ export async function signOut() {
       /* the local session is already cleared */
     }
   }
-  emit();
+  emit('signout');
 }
 
 function base64Url(bytes) {
@@ -355,7 +355,7 @@ export async function initAuth() {
       }
       await upsertProfile(next).catch(() => {});
       cleanAuthUrl();
-      emit();
+      emit('signin');
       return { session: next };
     }
     const userRaw = await api('/auth/v1/user', { token: hashAccess });
@@ -370,7 +370,7 @@ export async function initAuth() {
     saveSession(next);
     await upsertProfile(next).catch(() => {});
     cleanAuthUrl();
-    emit();
+    emit('signin');
     return { session: next };
   } catch (err) {
     cleanAuthUrl();

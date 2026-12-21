@@ -2,7 +2,7 @@
 
 import * as store from './store.js?v=3';
 import { ICON, icon, openModal, toast } from './ui.js';
-import { openEventModal } from './event-modal.js?v=11';
+import { openEventModal } from './event-modal.js?v=12';
 import { openTaskModal } from './task-modal.js?v=3';
 import { scheduleTask } from './schedule.js?v=3';
 import { importIcsFile } from './ics.js?v=3';

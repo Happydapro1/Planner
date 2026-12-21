@@ -162,10 +162,11 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
   const occurrenceKey = dateKey(occurrenceDate);
   const hasOverride = isRecurring && !!(baseEvent.overrides && baseEvent.overrides[occurrenceKey]);
   const isDaily = isRecurring && baseEvent.repeat === 'daily';
-  let scope = 'series';
-  const scopeText = isDaily
-    ? { series: 'All days', occurrence: 'This day only' }
-    : { series: 'All weeks', occurrence: 'This week only' };
+  // Daily boxes start as single-day edits. Weekly events update all weeks by default.
+  let scope = isDaily ? 'occurrence' : 'series';
+  const scopeOptions = isDaily
+    ? [{ id: 'occurrence', label: 'This day only' }, { id: 'series', label: 'All days' }]
+    : [{ id: 'series', label: 'All weeks' }, { id: 'occurrence', label: 'This week only' }];
   const effective = editing ? (isRecurring ? store.eventForOccurrence(baseEvent, occurrenceKey) : baseEvent) : null;
   const formDate = editing ? (isRecurring ? occurrenceDate : parseKey(baseEvent.date) || occurrenceDate) : occurrenceDate;
 
@@ -225,11 +226,10 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
       ${isRecurring ? `<div class="field" id="scope-field">
         <span class="field-label">Apply changes to</span>
         <div class="segmented" id="scope-control" role="group" aria-label="Apply changes to">
-          <button type="button" class="is-active" data-scope="series" aria-pressed="true">${scopeText.series}</button>
-          <button type="button" data-scope="occurrence" aria-pressed="false">${scopeText.occurrence}</button>
+          ${scopeOptions.map((opt) => `<button type="button" class="${opt.id === scope ? 'is-active' : ''}" data-scope="${opt.id}" aria-pressed="${opt.id === scope ? 'true' : 'false'}">${opt.label}</button>`).join('')}
         </div>
       </div>` : ''}
-      <div class="form-row-note" id="repeat-hint">${isRecurring ? (isDaily ? 'Repeats every day. Changes update every day.' : `Repeats every ${weekdayName(baseEvent.weekday)}. Changes update every week.`) : 'A one-off block on this date.'}</div>
+      <div class="form-row-note" id="repeat-hint">${isRecurring ? (isDaily ? 'This day only. Other days keep the same event.' : `Repeats every ${weekdayName(baseEvent.weekday)}. Changes update every week.`) : 'A one-off block on this date.'}</div>
       <div class="form-grid">
         <label class="field">
           <span class="field-label">Location</span>
@@ -253,7 +253,9 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
       <div class="form-hint-row"><span class="duration-chip" id="duration-chip">${durationLabel(Math.max(0, endMin - startMin))}</span></div>
     </form>`;
 
-  const deleteLabel = isRecurring ? 'Delete series' : 'Delete';
+  const deleteLabel = isRecurring
+    ? (scope === 'occurrence' ? (isDaily ? 'Delete this day' : 'Delete this week') : 'Delete series')
+    : 'Delete';
   const left = editing
     ? `<button type="button" class="btn btn-ghost btn-danger-text" data-delete>${icon('trash')} <span data-delete-label>${deleteLabel}</span></button>
        ${isRecurring && !hasOverride ? `<button type="button" class="btn btn-ghost" data-skip>${isDaily ? 'Skip this day' : 'Skip this week'}</button>` : ''}
@@ -510,10 +512,16 @@ export function openEventModal({ event = null, date = new Date(), start = null, 
           Object.assign(target, payload);
           if (repeat === 'weekly' || repeat === 'daily') {
             target.date = null;
-            target.weekday = weekday;
             target.exdates = target.exdates || [];
-            target.originDate = dateVal;
-            if (weekday !== prevWeekday || repeat !== prevRepeat) {
+            if (repeat === 'daily' && prevRepeat === 'daily') {
+              // A daily series has no weekday. Keep other days' individual edits.
+              target.weekday = prevWeekday;
+              target.originDate = target.originDate || dateVal;
+            } else {
+              target.weekday = weekday;
+              target.originDate = dateVal;
+            }
+            if (repeat !== prevRepeat || (repeat === 'weekly' && weekday !== prevWeekday)) {
               target.overrides = {};
             } else if (target.overrides) {
               delete target.overrides[occurrenceKey];

@@ -2,7 +2,8 @@
 
 import * as store from '../store.js?v=3';
 import { icon, pageHead, toast } from '../ui.js';
-import { openEventModal } from '../event-modal.js?v=11';
+import { openEventModal } from '../event-modal.js?v=12';
+import { getSession } from '../auth.js?v=2';
 import { openTaskModal } from '../task-modal.js?v=3';
 import { scheduleTask } from '../schedule.js?v=3';
 import {
@@ -251,7 +252,10 @@ export function renderWeek(root, state) {
   }
 
   const range = isDay ? formatLongDate(start) : formatRange(start, end);
-  const eyebrow = state.settings.name ? `${greeting()}, ${state.settings.name}` : greeting();
+  const account = getSession();
+  const accountName = account && account.user ? String(account.user.display_name || '').trim() : '';
+  const displayName = accountName || state.settings.name;
+  const eyebrow = displayName ? `${greeting()}, ${displayName}` : greeting();
   const headline = isDay
     ? `${DAY_NAMES[start.getDay()]} plan`
     : isAgenda ? 'Agenda' : 'Your week';
@@ -716,7 +720,8 @@ function onDragEnd(e) {
   const recurring = base.repeat === 'weekly' || base.repeat === 'daily';
   const occurrenceKey = ds.inst.dateKey;
   const targetKey = dateKey(target.date);
-  const onlyThis = !!(e && e.altKey);
+  // Daily boxes move alone. Weekly events move all weeks unless Alt/Option is held.
+  const onlyThis = recurring && (base.repeat === 'daily' || !!(e && e.altKey));
   const eff = ds.inst.event;
   const step = base.repeat === 'daily' ? 'day' : 'week';
   const snapshot = recurring

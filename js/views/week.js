@@ -2,7 +2,7 @@
 
 import * as store from '../store.js?v=3';
 import { icon, pageHead, toast } from '../ui.js';
-import { openEventModal } from '../event-modal.js?v=10';
+import { openEventModal } from '../event-modal.js?v=11';
 import { openTaskModal } from '../task-modal.js?v=3';
 import { scheduleTask } from '../schedule.js?v=3';
 import {
@@ -697,7 +697,7 @@ function onDragMove(e) {
   setPreview(getPreview(ds.root, col), start, end, s);
 }
 
-function onDragEnd() {
+function onDragEnd(e) {
   window.removeEventListener('pointermove', onDragMove);
   const ds = dragState;
   dragState = null;
@@ -716,48 +716,73 @@ function onDragEnd() {
   const recurring = base.repeat === 'weekly' || base.repeat === 'daily';
   const occurrenceKey = ds.inst.dateKey;
   const targetKey = dateKey(target.date);
-  const isOriginal = !recurring || store.isOriginalOccurrence(base, occurrenceKey);
+  const onlyThis = !!(e && e.altKey);
   const eff = ds.inst.event;
+  const step = base.repeat === 'daily' ? 'day' : 'week';
+  const snapshot = recurring
+    ? {
+        start: base.start,
+        end: base.end,
+        weekday: base.weekday,
+        originDate: base.originDate,
+        overrides: JSON.parse(JSON.stringify(base.overrides || {})),
+      }
+    : null;
+  const onceCopy = () => ({
+    id: uid('ev'),
+    title: eff.title,
+    catId: eff.catId,
+    repeat: 'once',
+    date: targetKey,
+    weekday: target.date.getDay(),
+    start: target.start,
+    end: target.end,
+    exdates: [],
+    reminder: eff.reminder ?? null,
+    location: eff.location || '',
+    notes: eff.notes || '',
+    ...(eff.taskId ? { taskId: eff.taskId } : {}),
+  });
+  const applyOccurrenceOnly = (st, ev) => {
+    if (targetKey !== occurrenceKey) {
+      // Move only this week's block: hide the old day and add one block on the new day.
+      ev.exdates = Array.from(new Set([...(ev.exdates || []), occurrenceKey]));
+      if (ev.overrides) delete ev.overrides[occurrenceKey];
+      st.events.push(onceCopy());
+      return;
+    }
+    ev.overrides = ev.overrides || {};
+    ev.overrides[occurrenceKey] = {
+      ...(ev.overrides[occurrenceKey] || {}),
+      start: target.start,
+      end: target.end,
+    };
+  };
   store.mutate((st) => {
     const ev = st.events.find((x) => x.id === ds.inst.id);
     if (!ev) return;
-    if (recurring && !isOriginal) {
-      if (!ds.resize && targetKey !== occurrenceKey) {
-        // Moving one day to another date makes a single block and hides the old day.
-        ev.exdates = Array.from(new Set([...(ev.exdates || []), occurrenceKey]));
-        if (ev.overrides) delete ev.overrides[occurrenceKey];
-        st.events.push({
-          id: uid('ev'),
-          title: eff.title,
-          catId: eff.catId,
-          repeat: 'once',
-          date: targetKey,
-          weekday: target.date.getDay(),
-          start: target.start,
-          end: target.end,
-          exdates: [],
-          reminder: eff.reminder ?? null,
-          location: eff.location || '',
-          notes: eff.notes || '',
-          ...(eff.taskId ? { taskId: eff.taskId } : {}),
-        });
-        return;
-      }
-      ev.overrides = ev.overrides || {};
-      ev.overrides[occurrenceKey] = {
-        ...(ev.overrides[occurrenceKey] || {}),
-        start: target.start,
-        end: target.end,
-      };
+    if (recurring && onlyThis) {
+      applyOccurrenceOnly(st, ev);
+      return;
+    }
+    if (recurring && targetKey !== occurrenceKey) {
+      const targetWeekday = target.date.getDay();
+      ev.start = target.start;
+      ev.end = target.end;
+      ev.weekday = targetWeekday;
+      ev.date = null;
+      ev.originDate = targetKey;
+      if (targetWeekday !== snapshot.weekday) ev.overrides = {};
+      else if (ev.overrides) delete ev.overrides[occurrenceKey];
       return;
     }
     ev.start = target.start;
     ev.end = target.end;
     if (recurring) {
-      ev.weekday = target.date.getDay();
       ev.date = null;
-      ev.originDate = targetKey;
-      ev.overrides = {};
+      if (ev.overrides && ev.overrides[occurrenceKey]) {
+        ev.overrides[occurrenceKey] = { ...ev.overrides[occurrenceKey], start: target.start, end: target.end };
+      }
     } else {
       ev.date = targetKey;
       ev.weekday = target.date.getDay();
@@ -765,13 +790,31 @@ function onDragEnd() {
   });
   const label = `${target.date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}, ${timeLabel(target.start, s.hour24)}–${timeLabel(target.end, s.hour24)}`;
   const verb = ds.resize ? 'Resized' : 'Moved';
-  const movedLabel = recurring && !isOriginal
-    ? `${verb} this ${base.repeat === 'daily' ? 'day' : 'week'}`
-    : base.repeat === 'weekly'
-      ? `${verb} (all weeks)`
-      : base.repeat === 'daily'
-        ? `${verb} (every day)`
-        : verb;
+  if (recurring && !onlyThis) {
+    const movedLabel = base.repeat === 'daily' ? `${verb} (every day)` : `${verb} (all weeks)`;
+    toast(`${movedLabel}: ${label}`, {
+      type: 'success',
+      duration: 7000,
+      action: {
+        label: base.repeat === 'daily' ? 'This day only' : 'This week only',
+        onClick: () => {
+          store.mutate((st) => {
+            const ev = st.events.find((x) => x.id === ds.inst.id);
+            if (!ev || !snapshot) return;
+            ev.start = snapshot.start;
+            ev.end = snapshot.end;
+            ev.weekday = snapshot.weekday;
+            if (snapshot.originDate == null) delete ev.originDate;
+            else ev.originDate = snapshot.originDate;
+            ev.overrides = snapshot.overrides;
+            applyOccurrenceOnly(st, ev);
+          }, { history: false });
+        },
+      },
+    });
+    return;
+  }
+  const movedLabel = recurring ? `${verb} this ${step}` : verb;
   toast(`${movedLabel}: ${label}`, {
     type: 'success',
     action: { label: 'Undo', onClick: () => store.undo() },

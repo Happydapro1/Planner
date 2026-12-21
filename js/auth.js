@@ -1,0 +1,379 @@
+/* Supabase Auth over REST. No external library; all requests use JSON and the public key. */
+
+const SUPABASE_URL = 'https://pmnhsancjmkmtdotdejt.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_5_KzQu__kXI8TmzsVoxXpw_5cXpUKaZ';
+const SESSION_KEY = 'tempo.auth.session.v1';
+const PKCE_KEY = 'tempo.auth.pkce.v1';
+
+const listeners = new Set();
+let session = loadSession();
+let refreshPromise = null;
+let settingsPromise = null;
+
+function loadSession() {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !parsed.access_token || !parsed.user || !parsed.user.id) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function saveSession(next) {
+  session = next;
+  try {
+    if (next) localStorage.setItem(SESSION_KEY, JSON.stringify(next));
+    else localStorage.removeItem(SESSION_KEY);
+  } catch {
+    /* storage may be blocked; the session stays in memory */
+  }
+}
+
+function emit() {
+  for (const fn of listeners) {
+    try {
+      fn(session);
+    } catch (err) {
+      console.error('Auth listener failed', err);
+    }
+  }
+}
+
+function parseUser(raw) {
+  if (!raw || !raw.id) return null;
+  const md = raw.user_metadata || raw.raw_user_meta_data || {};
+  const email = String(raw.email || '').trim();
+  let name = md.display_name || md.full_name || md.name || (email ? email.split('@')[0] : '');
+  name = String(name || '').trim().replace(/\s+/g, ' ').slice(0, 60) || 'Tempo user';
+  return {
+    id: String(raw.id),
+    email,
+    display_name: name,
+    avatar_url: String(md.avatar_url || md.picture || ''),
+  };
+}
+
+function sessionFrom(json) {
+  if (!json || !json.access_token) return null;
+  const user = parseUser(json.user);
+  if (!user) return null;
+  const expiresAt = Number(json.expires_at)
+    || (Math.floor(Date.now() / 1000) + (Number(json.expires_in) || 3600));
+  return {
+    access_token: String(json.access_token),
+    refresh_token: String(json.refresh_token || ''),
+    expires_at: expiresAt,
+    user,
+  };
+}
+
+function mapServerError(message, status) {
+  const m = message.toLowerCase();
+  if (m.includes('invalid login credentials')) return 'Email or password is not correct.';
+  if (m.includes('email not confirmed')) return 'Check your email and confirm your account before you log in.';
+  if (m.includes('user already registered') || m.includes('already been registered')) {
+    return 'An account with this email already exists. Try logging in.';
+  }
+  if (m.includes('provider is not enabled') || m.includes('unsupported provider')) {
+    return 'Google sign-in is not set up yet. Use email and password for now.';
+  }
+  if (m.includes('password should be') || m.includes('password is too short')) {
+    return 'Password must have at least 8 characters, with a letter and a number.';
+  }
+  if (m.includes('unable to validate email') || m.includes('invalid email')) {
+    return 'Enter a valid email address.';
+  }
+  if (status === 429 || m.includes('rate limit') || m.includes('too many')) {
+    return 'Too many tries. Wait a moment and try again.';
+  }
+  if (m.includes('signups not allowed') || m.includes('signup is disabled')) {
+    return 'New signups are turned off for now.';
+  }
+  return message || 'Something went wrong. Try again.';
+}
+
+async function api(path, { method = 'GET', body, token, headers = {} } = {}) {
+  let res;
+  try {
+    res = await fetch(`${SUPABASE_URL}${path}`, {
+      method,
+      headers: {
+        apikey: SUPABASE_KEY,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...headers,
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    const err = new Error('Could not reach the server. Check your connection and try again.');
+    err.network = true;
+    throw err;
+  }
+  const text = await res.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+  if (!res.ok) {
+    const raw = data?.msg || data?.message || data?.error_description || data?.error || data?.hint
+      || `Request failed (${res.status})`;
+    const err = new Error(mapServerError(String(raw), res.status));
+    err.status = res.status;
+    err.code = data?.error_code || data?.code || '';
+    err.raw = data;
+    throw err;
+  }
+  return data;
+}
+
+export function onAuthChange(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function getSession() {
+  return session;
+}
+
+export function isSignedIn() {
+  return !!session;
+}
+
+async function upsertProfile(active) {
+  await api('/rest/v1/profiles?on_conflict=id', {
+    method: 'POST',
+    token: active.access_token,
+    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: {
+      id: active.user.id,
+      email: active.user.email,
+      display_name: active.user.display_name,
+      updated_at: new Date().toISOString(),
+    },
+  });
+}
+
+export async function signUp({ email, password, displayName, termsAccepted, privacyAccepted }) {
+  const json = await api('/auth/v1/signup', {
+    method: 'POST',
+    body: {
+      email,
+      password,
+      data: {
+        display_name: displayName,
+        terms_accepted: !!termsAccepted,
+        privacy_accepted: !!privacyAccepted,
+      },
+    },
+  });
+  const next = sessionFrom(json);
+  if (!next) return { needsConfirmation: true };
+  saveSession(next);
+  await upsertProfile(next).catch(() => {});
+  emit();
+  return { session: next, needsConfirmation: false };
+}
+
+export async function signIn({ email, password }) {
+  const json = await api('/auth/v1/token?grant_type=password', {
+    method: 'POST',
+    body: { email, password },
+  });
+  const next = sessionFrom(json);
+  if (!next) throw new Error('Could not start your session. Try again.');
+  saveSession(next);
+  await upsertProfile(next).catch(() => {});
+  emit();
+  return next;
+}
+
+async function doRefresh() {
+  if (!session || !session.refresh_token) throw new Error('Your session ended. Log in again.');
+  const json = await api('/auth/v1/token?grant_type=refresh_token', {
+    method: 'POST',
+    body: { refresh_token: session.refresh_token },
+  });
+  const next = sessionFrom(json);
+  if (!next) throw new Error('Your session ended. Log in again.');
+  if (!next.refresh_token) next.refresh_token = session.refresh_token;
+  // Keep the same listener state; a token refresh does not change the user.
+  saveSession(next);
+  return next;
+}
+
+function refreshOnce() {
+  if (!refreshPromise) {
+    refreshPromise = doRefresh()
+      .catch((err) => {
+        saveSession(null);
+        emit();
+        throw err;
+      })
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
+}
+
+export async function ensureFreshSession() {
+  if (!session) return null;
+  if (session.expires_at && session.expires_at * 1000 > Date.now() + 60000) return session;
+  if (!session.refresh_token) return session;
+  return refreshOnce();
+}
+
+/** Authenticated request to Supabase REST. Retries once after a token refresh. */
+export async function authFetch(path, { method = 'GET', body, headers = {}, retry = true } = {}) {
+  const active = await ensureFreshSession();
+  if (!active) {
+    const err = new Error('Not signed in');
+    err.status = 401;
+    throw err;
+  }
+  try {
+    return await api(path, { method, body, token: active.access_token, headers });
+  } catch (err) {
+    if (retry && err.status === 401 && session && session.refresh_token) {
+      const next = await refreshOnce();
+      return api(path, { method, body, token: next.access_token, headers });
+    }
+    throw err;
+  }
+}
+
+export async function signOut() {
+  const active = session;
+  saveSession(null);
+  if (active && active.access_token) {
+    try {
+      await api('/auth/v1/logout', { method: 'POST', token: active.access_token });
+    } catch {
+      /* the local session is already cleared */
+    }
+  }
+  emit();
+}
+
+function base64Url(bytes) {
+  let str = '';
+  for (const b of bytes) str += String.fromCharCode(b);
+  return btoa(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export async function isGoogleEnabled() {
+  if (!settingsPromise) {
+    settingsPromise = api('/auth/v1/settings')
+      .then((data) => !!(data && data.external && data.external.google))
+      .catch(() => false);
+  }
+  return settingsPromise;
+}
+
+export async function signInWithGoogle() {
+  const enabled = await isGoogleEnabled();
+  if (!enabled) {
+    const err = new Error('Google sign-in is not set up yet. Use email and password for now.');
+    err.googleDisabled = true;
+    throw err;
+  }
+  if (!window.crypto || !window.crypto.subtle) {
+    throw new Error('This browser cannot start Google sign-in.');
+  }
+  const verifier = base64Url(crypto.getRandomValues(new Uint8Array(48)));
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  const challenge = base64Url(new Uint8Array(digest));
+  try {
+    localStorage.setItem(PKCE_KEY, JSON.stringify({ verifier, at: Date.now() }));
+  } catch {
+    /* storage may be blocked; the redirect will still work for this tab only if stored */
+  }
+  const redirectTo = `${window.location.origin}${window.location.pathname}`;
+  const url = `${SUPABASE_URL}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}&code_challenge=${encodeURIComponent(challenge)}&code_challenge_method=s256`;
+  window.location.assign(url);
+}
+
+function cleanAuthUrl() {
+  try {
+    const url = new URL(window.location.href);
+    ['code', 'error', 'error_description', 'error_code', 'state'].forEach((k) => url.searchParams.delete(k));
+    if (url.hash && url.hash.includes('access_token=')) url.hash = '';
+    window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Finish a Google redirect (PKCE code or token hash) and restore the session. */
+export async function initAuth() {
+  let url;
+  try {
+    url = new URL(window.location.href);
+  } catch {
+    return null;
+  }
+  const hash = new URLSearchParams(url.hash.replace(/^#/, ''));
+  const errorText = url.searchParams.get('error_description') || hash.get('error_description')
+    || url.searchParams.get('error');
+  if (errorText) {
+    cleanAuthUrl();
+    return { error: new Error(mapServerError(errorText, 400)) };
+  }
+  const code = url.searchParams.get('code');
+  const hashAccess = hash.get('access_token');
+  if (!code && !hashAccess) return null;
+  try {
+    if (code) {
+      let stored = null;
+      try {
+        stored = JSON.parse(localStorage.getItem(PKCE_KEY) || 'null');
+      } catch {
+        stored = null;
+      }
+      if (!stored || !stored.verifier) {
+        throw new Error('Sign-in session expired. Try Google sign-in again.');
+      }
+      const json = await api('/auth/v1/token?grant_type=pkce', {
+        method: 'POST',
+        body: { auth_code: code, code_verifier: stored.verifier },
+      });
+      const next = sessionFrom(json);
+      if (!next) throw new Error('Could not finish sign-in. Try again.');
+      saveSession(next);
+      try {
+        localStorage.removeItem(PKCE_KEY);
+      } catch {
+        /* ignore */
+      }
+      await upsertProfile(next).catch(() => {});
+      cleanAuthUrl();
+      emit();
+      return { session: next };
+    }
+    const userRaw = await api('/auth/v1/user', { token: hashAccess });
+    const next = sessionFrom({
+      access_token: hashAccess,
+      refresh_token: hash.get('refresh_token') || '',
+      expires_at: Number(hash.get('expires_at'))
+        || (Math.floor(Date.now() / 1000) + (Number(hash.get('expires_in')) || 3600)),
+      user: userRaw,
+    });
+    if (!next) throw new Error('Could not finish sign-in. Try again.');
+    saveSession(next);
+    await upsertProfile(next).catch(() => {});
+    cleanAuthUrl();
+    emit();
+    return { session: next };
+  } catch (err) {
+    cleanAuthUrl();
+    return { error: err };
+  }
+}

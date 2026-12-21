@@ -392,7 +392,7 @@ kbd {
   pointer-events: none;
 }
 .topbar-ad .adsbygoogle { pointer-events: auto; }
-@media (max-width: 1540px) {
+@media (max-width: 1680px) {
   .topbar-ad { display: none; }
 }
 .topbar-spacer { flex: 1; }
@@ -2957,6 +2957,157 @@ html[data-motion="off"] .view-enter { animation: none !important; opacity: 1 !im
 }
 
 /* Prints a clean one-page timetable: masthead and compact grid. */
+
+/* ------------------------------------------------ 12c. Account, auth & backup */
+
+.account-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 3px 8px 3px 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: border-color .12s var(--ease), background .12s var(--ease), color .12s var(--ease);
+}
+.account-trigger:hover { border-color: var(--line-2); background: var(--panel-2); color: var(--text); }
+.account-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.account-avatar {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+.account-trigger:not(.is-signed-in) .account-avatar { background: transparent; color: var(--muted); }
+.account-avatar svg { width: 16px; height: 16px; }
+.account-label { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
+.account-avatar-lg { width: 40px; height: 40px; font-size: 15px; }
+
+.sync-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.account-trigger .sync-dot { width: 6px; height: 6px; }
+.sync-dot.is-synced { background: var(--good); }
+.sync-dot.is-syncing, .sync-dot.is-saving { background: var(--warn); }
+.sync-dot.is-paused, .sync-dot.is-error { background: var(--danger); }
+
+.modal-auth { max-width: 430px; }
+.auth-tabs { display: flex; width: 100%; margin-bottom: 13px; }
+.auth-tabs button { flex: 1; justify-content: center; padding: 7px 10px; }
+.auth-pane[hidden],
+.auth-policy-panel[hidden],
+.form-success[hidden],
+.form-error[hidden] { display: none; }
+.auth-form { gap: 10px; }
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 13px 0;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+.auth-divider::before, .auth-divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.btn-google { background: #fff; border-color: #d5dae3; color: #1f2937; }
+.btn-google:hover { filter: brightness(.97); }
+.btn-google svg { width: 16px; height: 16px; flex: none; }
+.auth-fine { margin-top: 10px; color: var(--muted); font-size: 10.5px; line-height: 1.5; text-align: center; }
+.link-btn {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.link-btn:hover { filter: brightness(1.12); }
+.auth-check { display: flex; align-items: flex-start; gap: 8px; color: var(--text-2); font-size: 11px; line-height: 1.45; }
+.auth-check input { flex: none; width: 15px; height: 15px; margin: 2px 0 0; accent-color: var(--accent); cursor: pointer; }
+.auth-check input[aria-invalid="true"] { outline: 2px solid var(--danger); outline-offset: 2px; border-radius: 3px; }
+.auth-check label { cursor: pointer; }
+.input[aria-invalid="true"] { border-color: color-mix(in srgb, var(--danger) 65%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 13%, transparent); }
+.form-success {
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--good) 40%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--good) 12%, transparent);
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.auth-policy-panel {
+  margin-top: 12px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.auth-policy-panel h3 { margin-bottom: 4px; color: var(--text); font-size: 11.5px; font-weight: 650; }
+.auth-policy-panel p + p { margin-top: 6px; }
+.auth-policy-close { margin-top: 8px; }
+
+.account-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--panel-2);
+}
+.account-info { min-width: 0; }
+.account-info strong { display: block; font-size: 13px; }
+.account-info span { display: block; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.account-sync-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 2px 2px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.account-note { margin-top: 8px; }
+.modal-account .modal-foot { justify-content: flex-end; }
+
+.backup-row {
+  margin-top: 10px;
+  padding: 10px 0 0;
+  border-top: 1px dashed var(--line);
+  border-bottom: 0;
+}
+.backup-row .btn { flex: none; }
+
+@media (max-width: 700px) {
+  .account-trigger { width: 32px; padding: 3px; justify-content: center; }
+  .account-label, .account-trigger .sync-dot { display: none; }
+}
 
 .print-head { display: none; }
 

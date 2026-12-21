@@ -3,9 +3,10 @@
 import * as store from '../store.js?v=3';
 import { icon, pageHead, toast, confirmDialog, beep } from '../ui.js';
 import { importIcsFile } from '../ics.js?v=3';
+import { getLocalBackups, restoreBackup } from '../backup.js?v=1';
 import {
   dateKey, parseKey, timeInputValue, parseTimeValue, downloadFile, readFileText,
-  esc, pad2, addDays, DAY_NAMES,
+  esc, pad2, addDays, DAY_NAMES, formatLongDate,
 } from '../util.js';
 
 const ACCENTS = ['indigo', 'violet', 'blue', 'teal', 'emerald', 'amber', 'rose'];
@@ -96,13 +97,15 @@ export function renderSettings(root, state) {
       return 0;
     }
   })();
+  const backups = getLocalBackups();
+  const latestBackup = backups[0] || null;
 
   const html = `
     <section class="page page-settings">
       ${pageHead({
         eyebrow: 'Preferences',
         title: 'Settings',
-        subtitle: 'Everything is stored locally on this device',
+        subtitle: 'Stored on this device and synced when you sign in',
         actions: '',
       })}
 
@@ -296,7 +299,7 @@ export function renderSettings(root, state) {
 
         <div class="card settings-card">
           <div class="card-head"><h2>${icon('download')} Your data</h2></div>
-          <p class="settings-note">No account, no cloud. Back up your planner as a JSON file, or move it to another device.</p>
+          <p class="settings-note">Back up your planner as a JSON file, or sign in from the top bar to sync it across devices.</p>
           <div class="data-actions">
             <button type="button" class="btn btn-sm" data-export>${icon('download')} Export JSON</button>
             <button type="button" class="btn btn-sm" data-import>${icon('upload')} Import JSON</button>
@@ -307,6 +310,15 @@ export function renderSettings(root, state) {
             <input type="file" accept="application/json,.json" hidden data-import-input>
           </div>
           <div class="data-meta">${(storageBytes / 1024).toFixed(1)} KB stored locally · ${state.events.length} events · ${state.tasks.length} tasks</div>
+          <div class="setting-row backup-row">
+            <div class="setting-text">
+              <strong>Daily backup</strong>
+              <small>${latestBackup
+                ? `Last saved ${formatLongDate(new Date(latestBackup.savedAt))} · ${backups.length} day${backups.length === 1 ? '' : 's'} kept`
+                : 'Saves one copy each day on this device'}</small>
+            </div>
+            <button type="button" class="btn btn-sm" data-restore-backup ${latestBackup ? '' : 'disabled'}>${icon('reset')} Restore latest</button>
+          </div>
         </div>
 
         <div class="card settings-card">
@@ -508,6 +520,27 @@ function mount(root) {
   root.querySelector('[data-export]')?.addEventListener('click', () => {
     downloadFile(`tempo-backup-${dateKey(new Date())}.json`, store.exportPayload(), 'application/json');
     toast('Backup downloaded', { type: 'success' });
+  });
+
+  root.querySelector('[data-restore-backup]')?.addEventListener('click', async () => {
+    const latest = getLocalBackups()[0];
+    if (!latest) {
+      toast('No backup is saved yet', { type: 'warn' });
+      return;
+    }
+    const ok = await confirmDialog({
+      title: 'Restore daily backup?',
+      message: `Restore the planner saved on ${formatLongDate(new Date(latest.savedAt))}? Current events, tasks, notes and categories will be replaced.`,
+      confirmText: 'Restore',
+      danger: true,
+    });
+    if (!ok) return;
+    const before = store.exportPayload();
+    restoreBackup(latest);
+    toast('Backup restored', {
+      type: 'success',
+      action: { label: 'Undo', onClick: () => store.replaceAll(JSON.parse(before)) },
+    });
   });
 
   const importInput = root.querySelector('[data-import-input]');

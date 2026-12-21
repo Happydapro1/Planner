@@ -8,10 +8,13 @@ import { renderNotes } from './views/notes.js?v=11';
 import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=3';
 import { renderMusic, toggleMusicPlayback } from './views/music.js?v=8';
 import { renderStats } from './views/stats.js?v=3';
-import { renderSettings } from './views/settings.js?v=4';
+import { renderSettings } from './views/settings.js?v=5';
 import { openPalette, openShortcuts } from './palette.js?v=6';
 import { openEventModal } from './event-modal.js?v=11';
 import { openTaskModal } from './task-modal.js?v=3';
+import { initAccount } from './account.js?v=1';
+import { initSync } from './sync.js?v=1';
+import { initBackup } from './backup.js?v=1';
 import {
   dateKey, parseKey, addDays, startOfWeek, weekDates, durationLabel, clamp,
   snapMinutes, greeting, DAY_SHORT, timeLabel, formatLongDate,
@@ -384,7 +387,10 @@ if (startView && startView !== 'last' && ['week', 'tasks', 'notes', 'focus', 'mu
   store.setUi({ view: startView });
 }
 
+initBackup();
 store.subscribe(render);
 render();
+initAccount();
+initSync();
 setInterval(checkReminders, 30000);
 setTimeout(checkReminders, 3000);

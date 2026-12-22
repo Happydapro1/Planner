@@ -17,7 +17,7 @@ const APP_ORIGIN = (() => {
   try { return new URL(APP_URL).origin; } catch { return 'https://planner-omega-five.vercel.app'; }
 })();
 
-const RESET_TTL_MIN = 15;
+const RESET_TTL_MIN = 10;
 const RESET_TTL_MS = RESET_TTL_MIN * 60 * 1000;
 const RESET_RATE_WINDOW_MS = 15 * 60 * 1000;
 const RESET_MAX_PER_EMAIL = 3;

@@ -3070,6 +3070,15 @@ html[data-motion="off"] .view-enter { animation: none !important; opacity: 1 !im
 .sync-dot.is-paused, .sync-dot.is-error { background: var(--danger); }
 
 .modal-auth { max-width: 430px; }
+.modal-forgot .modal-title { font-size: 19px; }
+.modal-forgot .modal-subtitle { font-size: 12.5px; line-height: 1.45; }
+.modal-forgot .field-label { font-size: 11.5px; }
+.modal-forgot .input { font-size: 14px; padding: 9px 10px; }
+.modal-forgot .btn { font-size: 13.5px; padding: 9px 12px; }
+.modal-forgot .auth-fine,
+.modal-forgot .form-row-note { font-size: 12px; line-height: 1.5; }
+.modal-forgot .form-error { font-size: 12px; }
+.modal-forgot .forgot-links .link-btn { font-size: 12.5px; }
 .auth-tabs { display: flex; width: 100%; margin-bottom: 13px; }
 .auth-tabs button { flex: 1; justify-content: center; padding: 7px 10px; }
 .auth-pane[hidden],

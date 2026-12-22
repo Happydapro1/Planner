@@ -186,7 +186,7 @@ function openForgotPasswordModal(prefillEmail = '') {
     title: 'Reset your password',
     subtitle: 'We will email you a link to set a new password',
     size: 'md',
-    className: 'modal-auth',
+    className: 'modal-auth modal-forgot',
     body: `
       <div class="forgot-step" data-step="1">
         <form class="form auth-form" id="forgot-request-form" novalidate>

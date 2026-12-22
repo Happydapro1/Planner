@@ -3,8 +3,9 @@
 import {
   getSession, onAuthChange, initAuth, signUp, signIn, signOut, signInWithGoogle,
   redirectToApp, requestPasswordReset, confirmPasswordReset, passwordError,
-} from './auth.js?v=7';
-import { getSyncInfoState, onSyncChange, syncNow, waitForInitialSync } from './sync.js?v=7';
+  verifyLoginCode, resendLoginCode, cancelPendingLogin,
+} from './auth.js?v=8';
+import { getSyncInfoState, onSyncChange, syncNow, waitForInitialSync } from './sync.js?v=8';
 import { openModal, toast, confirmDialog } from './ui.js';
 import { esc } from './util.js';
 
@@ -22,7 +23,7 @@ const POLICIES = {
   privacy: {
     title: 'Privacy Policy',
     body: `<p>Your planner data is saved in this browser. If you create an account, your email, display name and planner data are stored in Supabase so you can sync across devices. You can delete your account and cloud data from Settings > Danger zone.</p>
-      <p>Your password is handled by Supabase Auth. Tempo does not see or store your password in readable form. Password reset links and password change alerts are sent by email through Supabase.</p>
+      <p>Your password is handled by Supabase Auth. Tempo does not see or store your password in readable form. Password reset links and password change alerts are sent by email through Supabase. When two-factor authentication is on, your 6-digit login code is sent with EmailJS. You can turn two-factor authentication on or off in Settings.</p>
       <p>Tempo uses Google Analytics to count visits and see how pages are used. Google Analytics sets cookies and collects usage data. It does not collect your planner data, notes or tasks.</p>
       <p>Your data is only visible to your own account. We do not sell your data or use it for ads.</p>`,
   },
@@ -332,6 +333,83 @@ function openRecoveryModal(recovery) {
   });
 }
 
+function openLoginCodeModal(pending) {
+  const email = cleanText(pending && pending.email).toLowerCase();
+  const modal = openModal({
+    title: 'Enter your login code',
+    subtitle: `We sent a 6-digit code to ${email || 'your email'}`,
+    size: 'md',
+    className: 'modal-auth',
+    body: `
+      <form class="form auth-form" id="login-code-form" novalidate>
+        <label class="field">
+          <span class="field-label">6-digit code</span>
+          <input class="input input-code" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" placeholder="000000" required>
+          <span class="form-row-note">The code works for 10 minutes.</span>
+        </label>
+        <p class="form-error" data-form-error hidden></p>
+        <button type="submit" class="btn btn-primary btn-block">Verify code</button>
+      </form>
+      <div class="forgot-links">
+        <button type="button" class="link-btn" data-login-resend>Resend code</button>
+        <button type="button" class="link-btn" data-login-back>Back to login</button>
+      </div>`,
+    onClose: () => cancelPendingLogin(),
+  });
+  const el = modal.el;
+  const form = el.querySelector('#login-code-form');
+  const btn = form.querySelector('button[type="submit"]');
+  const input = form.elements.code;
+  const resendBtn = el.querySelector('[data-login-resend]');
+  input.addEventListener('input', () => {
+    const digits = input.value.replace(/\D+/g, '').slice(0, 6);
+    if (input.value !== digits) input.value = digits;
+    input.removeAttribute('aria-invalid');
+    showFormError(form, null);
+  });
+  setTimeout(() => input.focus(), 40);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showFormError(form, null);
+    const code = input.value.trim();
+    if (!/^\d{6}$/.test(code)) {
+      showFormError(form, { field: 'code', message: 'Enter the 6-digit code from your email.' });
+      return;
+    }
+    setButtonBusy(btn, true, 'Checking code…');
+    try {
+      const session = await verifyLoginCode(code);
+      modal.close();
+      toast(`Welcome back, ${session.user.display_name}`, { type: 'success' });
+      await waitForInitialSync();
+      redirectToApp();
+    } catch (err) {
+      showFormError(form, { field: '', message: (err && err.message) || 'Code is not correct or has expired.' });
+      setButtonBusy(btn, false);
+    }
+  });
+  resendBtn?.addEventListener('click', async () => {
+    if (resendBtn.disabled) return;
+    resendBtn.disabled = true;
+    const oldText = resendBtn.textContent;
+    resendBtn.textContent = 'Sending…';
+    try {
+      await resendLoginCode();
+      toast('A new login code is on its way', { type: 'info' });
+    } catch (err) {
+      toast((err && err.message) || 'Could not send a new code. Try again.', { type: 'warn' });
+    } finally {
+      resendBtn.disabled = false;
+      resendBtn.textContent = oldText;
+    }
+  });
+  el.querySelector('[data-login-back]')?.addEventListener('click', () => {
+    cancelPendingLogin();
+    modal.close();
+    openAuthModal('login', email);
+  });
+}
+
 function openAuthModal(initialTab = 'login', prefillEmail = '') {
   const modal = openModal({
     title: 'Welcome to Tempo',
@@ -400,7 +478,14 @@ function openAuthModal(initialTab = 'login', prefillEmail = '') {
     }
     setButtonBusy(loginBtn, true, 'Logging in…');
     try {
-      const session = await signIn(check.values);
+      const result = await signIn(check.values);
+      if (result && result.requires2FA) {
+        setButtonBusy(loginBtn, false);
+        modal.close();
+        openLoginCodeModal({ email: result.email });
+        return;
+      }
+      const session = result.session;
       modal.close();
       toast(`Welcome back, ${session.user.display_name}`, { type: 'success' });
       await waitForInitialSync();

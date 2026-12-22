@@ -1,5 +1,7 @@
 /* Supabase Auth over REST. No external library; all requests use JSON and the public key. */
 
+import { createOtpChallenge, verifyOtpChallenge, resendOtpChallenge, clearOtpChallenge } from './otp.js?v=1';
+
 export const APP_URL = 'https://planner-omega-five.vercel.app/';
 const SUPABASE_URL = 'https://pmnhsancjmkmtdotdejt.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_5_KzQu__kXI8TmzsVoxXpw_5cXpUKaZ';
@@ -13,6 +15,7 @@ const listeners = new Set();
 let session = loadSession();
 let refreshPromise = null;
 let settingsPromise = null;
+let pendingLogin = null;
 
 function loadSession() {
   try {
@@ -240,10 +243,47 @@ export async function signIn({ email, password }) {
   });
   const next = sessionFrom(json);
   if (!next) throw new Error('Could not start your session. Try again.');
+  const security = await accountFunction({ action: 'security-status' }, { token: next.access_token });
+  if (security && security.two_factor_enabled) {
+    pendingLogin = next;
+    try {
+      await createOtpChallenge(next.user.email, next.user.display_name);
+    } catch (err) {
+      pendingLogin = null;
+      clearOtpChallenge();
+      throw err;
+    }
+    return { requires2FA: true, email: next.user.email };
+  }
+  saveSession(next);
+  await upsertProfile(next).catch(() => {});
+  emit('signin');
+  return { session: next };
+}
+
+/** Finish a login that needs a 6-digit email code. */
+export async function verifyLoginCode(code) {
+  if (!pendingLogin) throw new Error('Log in again to get a new code.');
+  verifyOtpChallenge(code);
+  const next = pendingLogin;
+  pendingLogin = null;
   saveSession(next);
   await upsertProfile(next).catch(() => {});
   emit('signin');
   return next;
+}
+
+/** Send a new 6-digit login code for the waiting login. */
+export async function resendLoginCode() {
+  if (!pendingLogin) throw new Error('Log in again to get a new code.');
+  await resendOtpChallenge();
+  return true;
+}
+
+/** Drop the waiting login when the user goes back to the login form. */
+export function cancelPendingLogin() {
+  pendingLogin = null;
+  clearOtpChallenge();
 }
 
 /** Change the display name of the signed-in account. */
@@ -348,7 +388,7 @@ export async function signOut() {
   emit('signout');
 }
 
-/* Password reset uses Supabase Auth email links. Account deletion uses the tempo-account Edge Function. */
+/* Login codes use EmailJS from the browser. Password reset links and password change alerts use Supabase Auth emails. Two-factor settings and account deletion use the tempo-account Edge Function. */
 
 async function accountFunction(payload, { token } = {}) {
   let res;
@@ -381,6 +421,32 @@ async function accountFunction(payload, { token } = {}) {
     throw err;
   }
   return data || {};
+}
+
+async function accountAuthed(payload) {
+  let active = await ensureFreshSession();
+  if (!active) throw new Error('Log in again to continue.');
+  try {
+    return await accountFunction(payload, { token: active.access_token });
+  } catch (err) {
+    if (err.status === 401 && session && session.refresh_token) {
+      active = await refreshOnce();
+      return accountFunction(payload, { token: active.access_token });
+    }
+    throw err;
+  }
+}
+
+/** Read the signed-in user's two-factor setting. */
+export async function getTwoFactorStatus() {
+  const result = await accountAuthed({ action: 'security-status' });
+  return !!(result && result.two_factor_enabled);
+}
+
+/** Turn two-factor authentication on or off for the signed-in user. */
+export async function setTwoFactorEnabled(enabled) {
+  const result = await accountAuthed({ action: 'two-factor-set', enabled: !!enabled });
+  return !!(result && result.two_factor_enabled);
 }
 
 export async function requestPasswordReset(email) {

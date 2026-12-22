@@ -1,7 +1,7 @@
 /* Preferences, categories, notifications and data tools. */
 
 import * as store from '../store.js?v=3';
-import { icon, pageHead, toast, confirmDialog, beep } from '../ui.js';
+import { icon, pageHead, toast, confirmDialog, beep, openModal } from '../ui.js';
 import { importIcsFile } from '../ics.js?v=3';
 import { getLocalBackups, restoreBackup } from '../backup.js?v=2';
 import {
@@ -810,13 +810,67 @@ function mount(root) {
   });
 
   root.querySelector('[data-delete-account]')?.addEventListener('click', async () => {
-    const ok = await confirmDialog({
-      title: 'Delete your account?',
-      message: 'This removes your Tempo account, synced planner data and cloud backups. It cannot be undone. Your planner on this device stays.',
-      confirmText: 'Delete account',
-      danger: true,
+    const confirmed = await new Promise((resolve) => {
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      };
+      const modal = openModal({
+        title: 'Delete your account?',
+        subtitle: 'This action cannot be undone',
+        size: 'sm',
+        body: `
+          <p class="modal-text">This removes your Tempo account, synced planner data and cloud backups. Your planner on this device stays.</p>
+          <form class="form" id="delete-account-form" novalidate>
+            <label class="field">
+              <span class="field-label">Type confirm to continue</span>
+              <input class="input" type="text" name="confirm" placeholder="confirm" autocomplete="off" autocapitalize="none" spellcheck="false" data-delete-confirm>
+            </label>
+            <p class="form-error" data-form-error hidden></p>
+          </form>`,
+        footer: `<button type="button" class="btn" data-delete-cancel>Cancel</button>
+                 <button type="button" class="btn btn-danger" data-delete-confirm-btn disabled>Delete account</button>`,
+        onClose: () => finish(false),
+      });
+      const input = modal.el.querySelector('[data-delete-confirm]');
+      const delBtn = modal.el.querySelector('[data-delete-confirm-btn]');
+      const cancelBtn = modal.el.querySelector('[data-delete-cancel]');
+      const errBox = modal.el.querySelector('[data-form-error]');
+      const matches = () => input.value.trim().toLowerCase() === 'confirm';
+      input.addEventListener('input', () => {
+        delBtn.disabled = !matches();
+        if (errBox) {
+          errBox.hidden = true;
+          errBox.textContent = '';
+        }
+      });
+      cancelBtn.addEventListener('click', () => {
+        finish(false);
+        modal.close();
+      });
+      const submit = () => {
+        if (!matches()) {
+          if (errBox) {
+            errBox.hidden = false;
+            errBox.textContent = 'Type confirm to delete your account.';
+          }
+          input.focus();
+          return;
+        }
+        finish(true);
+        modal.close();
+      };
+      delBtn.addEventListener('click', submit);
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submit();
+        }
+      });
     });
-    if (!ok) return;
+    if (!confirmed) return;
     try {
       await deleteAccount();
       toast('Account deleted', { type: 'success' });

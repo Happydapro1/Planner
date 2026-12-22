@@ -2,20 +2,20 @@
 
 import * as store from './store.js?v=3';
 import { ICON, icon, toast, beep } from './ui.js';
-import { renderWeek, refreshWeekNow } from './views/week.js?v=21';
+import { renderWeek, refreshWeekNow } from './views/week.js?v=22';
 import { renderTasks } from './views/tasks.js?v=4';
 import { renderNotes } from './views/notes.js?v=13';
 import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=3';
 import { renderMusic, toggleMusicPlayback } from './views/music.js?v=8';
 import { renderStats } from './views/stats.js?v=3';
-import { renderSettings } from './views/settings.js?v=12';
+import { renderSettings } from './views/settings.js?v=13';
 import { openPalette, openShortcuts } from './palette.js?v=8';
 import { openEventModal } from './event-modal.js?v=13';
 import { openTaskModal } from './task-modal.js?v=3';
-import { initAccount } from './account.js?v=11';
-import { initSync } from './sync.js?v=8';
+import { initAccount } from './account.js?v=12';
+import { initSync } from './sync.js?v=9';
 import { initBackup } from './backup.js?v=2';
-import { getSession, onAuthChange } from './auth.js?v=8';
+import { getSession, onAuthChange } from './auth.js?v=9';
 import {
   dateKey, parseKey, addDays, startOfWeek, weekDates, durationLabel, clamp,
   snapMinutes, greeting, DAY_SHORT, timeLabel, formatLongDate, esc,

@@ -2,9 +2,10 @@
 
 import {
   getSession, onAuthChange, initAuth, signUp, signIn, signOut, signInWithGoogle,
-  redirectToApp, requestPasswordReset, confirmPasswordReset, passwordError,
-} from './auth.js?v=5';
-import { getSyncInfoState, onSyncChange, syncNow, waitForInitialSync } from './sync.js?v=5';
+  redirectToApp, requestPasswordReset, verifyPasswordResetCode, confirmPasswordReset, passwordError,
+  verifyLoginCode, resendLoginCode,
+} from './auth.js?v=6';
+import { getSyncInfoState, onSyncChange, syncNow, waitForInitialSync } from './sync.js?v=6';
 import { openModal, toast, confirmDialog } from './ui.js';
 import { esc } from './util.js';
 
@@ -22,7 +23,7 @@ const POLICIES = {
   privacy: {
     title: 'Privacy Policy',
     body: `<p>Your planner data is saved in this browser. If you create an account, your email, display name and planner data are stored in Supabase so you can sync across devices. You can delete your account and cloud data from Settings > Danger zone.</p>
-      <p>Your password is handled by Supabase Auth. Tempo does not see or store your password in readable form. Password reset links are sent by email.</p>
+      <p>Your password is handled by Supabase Auth. Tempo does not see or store your password in readable form. Account emails, such as password reset links, login codes and password change alerts, are sent using Mailtrap. You can turn two-factor authentication on or off in Settings.</p>
       <p>Tempo uses Google Analytics to count visits and see how pages are used. Google Analytics sets cookies and collects usage data. It does not collect your planner data, notes or tasks.</p>
       <p>Your data is only visible to your own account. We do not sell your data or use it for ads.</p>`,
   },
@@ -182,9 +183,10 @@ function showPolicy(panel, key) {
 
 function openForgotPasswordModal(prefillEmail = '') {
   let email = cleanText(prefillEmail).toLowerCase();
+  let currentStep = '1';
   const modal = openModal({
     title: 'Reset your password',
-    subtitle: 'We will email you a link to set a new password',
+    subtitle: 'We will email you a reset link or a 6-digit code',
     size: 'md',
     className: 'modal-auth modal-forgot',
     body: `
@@ -195,15 +197,30 @@ function openForgotPasswordModal(prefillEmail = '') {
             <input class="input" type="email" name="email" maxlength="254" placeholder="you@example.com" autocomplete="email" inputmode="email" value="${esc(email)}" required>
           </label>
           <p class="form-error" data-form-error hidden></p>
-          <button type="submit" class="btn btn-primary btn-block">Send reset link</button>
+          <button type="submit" class="btn btn-primary btn-block">Send reset email</button>
         </form>
-        <p class="auth-fine">Open the link in the email to choose a new password. The link works for 15 minutes. Check your spam folder if you do not see it.</p>
+        <p class="auth-fine">If two-factor authentication is on, we will email a 6-digit code. Otherwise, you will get a reset link. Check your spam folder if you do not see it.</p>
       </div>
-      <div class="forgot-step" data-step="2" hidden>
-        <p class="form-row-note">If an account exists for <strong data-forgot-email>${esc(email)}</strong>, a reset link is on its way. Open the link to choose a new password. The link works for 15 minutes.</p>
+      <div class="forgot-step" data-step="code" hidden>
+        <form class="form auth-form" id="forgot-code-form" novalidate>
+          <p class="form-row-note">Enter the 6-digit code we sent to <strong data-forgot-email-code>${esc(email)}</strong>. It works for 15 minutes.</p>
+          <label class="field">
+            <span class="field-label">6-digit code</span>
+            <input class="input input-code" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" placeholder="000000" required>
+          </label>
+          <p class="form-error" data-form-error hidden></p>
+          <button type="submit" class="btn btn-primary btn-block">Verify code</button>
+        </form>
         <div class="forgot-links">
-          <button type="button" class="link-btn" data-forgot-resend>Resend link</button>
-          <button type="button" class="link-btn" data-forgot-back>Use another email</button>
+          <button type="button" class="link-btn" data-forgot-resend-code>Resend code</button>
+          <button type="button" class="link-btn" data-forgot-back-code>Use another email</button>
+        </div>
+      </div>
+      <div class="forgot-step" data-step="link" hidden>
+        <p class="form-row-note">If an account exists for <strong data-forgot-email-link>${esc(email)}</strong>, a reset link is on its way. Open the link to choose a new password. The link works for 30 minutes.</p>
+        <div class="forgot-links">
+          <button type="button" class="link-btn" data-forgot-resend-link>Resend link</button>
+          <button type="button" class="link-btn" data-forgot-back-link>Use another email</button>
         </div>
       </div>`,
   });
@@ -211,20 +228,36 @@ function openForgotPasswordModal(prefillEmail = '') {
   const steps = Array.from(el.querySelectorAll('[data-step]'));
   const requestForm = el.querySelector('#forgot-request-form');
   const requestBtn = requestForm.querySelector('button[type="submit"]');
-  const resendBtn = el.querySelector('[data-forgot-resend]');
-  const emailLabel = el.querySelector('[data-forgot-email]');
+  const codeForm = el.querySelector('#forgot-code-form');
+  const codeBtn = codeForm.querySelector('button[type="submit"]');
+  const codeInput = codeForm.elements.code;
+  const emailCodeLabel = el.querySelector('[data-forgot-email-code]');
+  const emailLinkLabel = el.querySelector('[data-forgot-email-link]');
+  const resendCodeBtn = el.querySelector('[data-forgot-resend-code]');
+  const resendLinkBtn = el.querySelector('[data-forgot-resend-link]');
 
   function showStep(n) {
+    currentStep = String(n);
     steps.forEach((s) => {
-      s.hidden = s.dataset.step !== String(n);
+      s.hidden = s.dataset.step !== currentStep;
     });
-    const first = el.querySelector(`[data-step="${n}"] input`);
+    const first = el.querySelector(`[data-step="${currentStep}"] input`);
     if (first) setTimeout(() => first.focus(), 40);
+  }
+  function syncEmailLabels() {
+    if (emailCodeLabel) emailCodeLabel.textContent = email;
+    if (emailLinkLabel) emailLinkLabel.textContent = email;
   }
 
   requestForm.elements.email.addEventListener('input', () => {
     requestForm.elements.email.removeAttribute('aria-invalid');
     showFormError(requestForm, null);
+  });
+  codeInput.addEventListener('input', () => {
+    const digits = codeInput.value.replace(/\D+/g, '').slice(0, 6);
+    if (codeInput.value !== digits) codeInput.value = digits;
+    codeInput.removeAttribute('aria-invalid');
+    showFormError(codeForm, null);
   });
 
   requestForm.addEventListener('submit', async (e) => {
@@ -235,12 +268,12 @@ function openForgotPasswordModal(prefillEmail = '') {
       showFormError(requestForm, { field: 'email', message: 'Enter a valid email address.' });
       return;
     }
-    setButtonBusy(requestBtn, true, 'Sending link…');
+    setButtonBusy(requestBtn, true, 'Sending…');
     try {
-      await requestPasswordReset(value);
+      const result = await requestPasswordReset(value);
       email = value;
-      if (emailLabel) emailLabel.textContent = email;
-      showStep(2);
+      syncEmailLabels();
+      showStep(result.mode === 'code' ? 'code' : 'link');
     } catch (err) {
       showFormError(requestForm, { field: '', message: (err && err.message) || 'Could not send the email. Try again.' });
     } finally {
@@ -248,32 +281,59 @@ function openForgotPasswordModal(prefillEmail = '') {
     }
   });
 
-  resendBtn?.addEventListener('click', async () => {
-    if (resendBtn.disabled) return;
-    resendBtn.disabled = true;
-    const oldText = resendBtn.textContent;
-    resendBtn.textContent = 'Sending…';
+  codeForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showFormError(codeForm, null);
+    const code = codeInput.value.trim();
+    if (!/^\d{6}$/.test(code)) {
+      showFormError(codeForm, { field: 'code', message: 'Enter the 6-digit code from your email.' });
+      return;
+    }
+    setButtonBusy(codeBtn, true, 'Checking code…');
     try {
-      await requestPasswordReset(email);
-      toast('If that email has an account, a new link was sent', { type: 'info' });
+      const result = await verifyPasswordResetCode(email, code);
+      modal.close();
+      openRecoveryModal({ email, resetToken: result.resetToken });
     } catch (err) {
-      toast((err && err.message) || 'Could not send the email. Try again.', { type: 'warn' });
-    } finally {
-      resendBtn.disabled = false;
-      resendBtn.textContent = oldText;
+      showFormError(codeForm, { field: '', message: (err && err.message) || 'Code is not correct or has expired.' });
+      setButtonBusy(codeBtn, false);
     }
   });
 
-  el.querySelector('[data-forgot-back]')?.addEventListener('click', () => {
+  async function resend(btn, doneText) {
+    if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    const oldText = btn.textContent;
+    btn.textContent = 'Sending…';
+    try {
+      const result = await requestPasswordReset(email);
+      toast(doneText, { type: 'info' });
+      if (result.mode === 'code' && currentStep === 'link') showStep('code');
+      if (result.mode === 'link' && currentStep === 'code') showStep('link');
+    } catch (err) {
+      toast((err && err.message) || 'Could not send the email. Try again.', { type: 'warn' });
+    } finally {
+      btn.disabled = false;
+      btn.textContent = oldText;
+    }
+  }
+  resendCodeBtn?.addEventListener('click', () => resend(resendCodeBtn, 'If that account has 2FA on, a new code was sent'));
+  resendLinkBtn?.addEventListener('click', () => resend(resendLinkBtn, 'If that email has an account, a new link was sent'));
+
+  function backToEmail() {
     requestForm.elements.email.value = email;
+    codeInput.value = '';
     showFormError(requestForm, null);
-    showStep(1);
-  });
+    showFormError(codeForm, null);
+    showStep('1');
+  }
+  el.querySelector('[data-forgot-back-code]')?.addEventListener('click', backToEmail);
+  el.querySelector('[data-forgot-back-link]')?.addEventListener('click', backToEmail);
 }
 
-function openRecoveryModal(recovery) {
-  const email = (recovery && recovery.user && recovery.user.email) || '';
-  const token = (recovery && recovery.access_token) || '';
+function openRecoveryModal(reset) {
+  const email = (reset && reset.email) || '';
+  const token = (reset && reset.resetToken) || '';
   if (!token) return;
   const modal = openModal({
     title: 'Choose a new password',
@@ -321,14 +381,93 @@ function openRecoveryModal(recovery) {
     }
     setButtonBusy(btn, true, 'Changing password…');
     try {
-      await confirmPasswordReset(email, token, password);
+      const result = await confirmPasswordReset(email, token, password);
       modal.close();
-      toast('Password changed. Log in with your new password.', { type: 'success', duration: 5000 });
+      toast(result.notified
+        ? 'Password changed. Check your email for a confirmation.'
+        : 'Password changed. Log in with your new password.', { type: 'success', duration: 6000 });
       openAuthModal('login', email);
     } catch (err) {
       showFormError(form, { field: '', message: (err && err.message) || 'Could not change the password. Try again.' });
       setButtonBusy(btn, false);
     }
+  });
+}
+
+function openLoginCodeModal(pending) {
+  const email = cleanText(pending && pending.email).toLowerCase();
+  const challengeId = pending && pending.challengeId;
+  if (!challengeId) return;
+  const modal = openModal({
+    title: 'Enter your login code',
+    subtitle: `We sent a 6-digit code to ${email || 'your email'}`,
+    size: 'md',
+    className: 'modal-auth',
+    body: `
+      <form class="form auth-form" id="login-code-form" novalidate>
+        <label class="field">
+          <span class="field-label">6-digit code</span>
+          <input class="input input-code" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" placeholder="000000" required>
+          <span class="form-row-note">The code works for 10 minutes.</span>
+        </label>
+        <p class="form-error" data-form-error hidden></p>
+        <button type="submit" class="btn btn-primary btn-block">Verify code</button>
+      </form>
+      <div class="forgot-links">
+        <button type="button" class="link-btn" data-login-resend>Resend code</button>
+        <button type="button" class="link-btn" data-login-back>Back to login</button>
+      </div>`,
+  });
+  const el = modal.el;
+  const form = el.querySelector('#login-code-form');
+  const btn = form.querySelector('button[type="submit"]');
+  const input = form.elements.code;
+  const resendBtn = el.querySelector('[data-login-resend]');
+  input.addEventListener('input', () => {
+    const digits = input.value.replace(/\D+/g, '').slice(0, 6);
+    if (input.value !== digits) input.value = digits;
+    input.removeAttribute('aria-invalid');
+    showFormError(form, null);
+  });
+  setTimeout(() => input.focus(), 40);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showFormError(form, null);
+    const code = input.value.trim();
+    if (!/^\d{6}$/.test(code)) {
+      showFormError(form, { field: 'code', message: 'Enter the 6-digit code from your email.' });
+      return;
+    }
+    setButtonBusy(btn, true, 'Checking code…');
+    try {
+      const session = await verifyLoginCode(challengeId, code);
+      modal.close();
+      toast(`Welcome back, ${session.user.display_name}`, { type: 'success' });
+      await waitForInitialSync();
+      redirectToApp();
+    } catch (err) {
+      showFormError(form, { field: '', message: (err && err.message) || 'Code is not correct or has expired.' });
+      setButtonBusy(btn, false);
+    }
+  });
+  resendBtn?.addEventListener('click', async () => {
+    if (resendBtn.disabled) return;
+    resendBtn.disabled = true;
+    const oldText = resendBtn.textContent;
+    resendBtn.textContent = 'Sending…';
+    try {
+      await resendLoginCode(challengeId);
+      toast('A new login code is on its way', { type: 'info' });
+    } catch (err) {
+      toast((err && err.message) || 'Could not send a new code. Try again.', { type: 'warn' });
+    } finally {
+      resendBtn.disabled = false;
+      resendBtn.textContent = oldText;
+    }
+  });
+  el.querySelector('[data-login-back]')?.addEventListener('click', () => {
+    modal.close();
+    openAuthModal('login', email);
   });
 }
 
@@ -400,7 +539,14 @@ function openAuthModal(initialTab = 'login', prefillEmail = '') {
     }
     setButtonBusy(loginBtn, true, 'Logging in…');
     try {
-      const session = await signIn(check.values);
+      const result = await signIn(check.values);
+      if (result && result.requires2FA) {
+        setButtonBusy(loginBtn, false);
+        modal.close();
+        openLoginCodeModal({ challengeId: result.challengeId, email: result.email });
+        return;
+      }
+      const session = result.session;
       modal.close();
       toast(`Welcome back, ${session.user.display_name}`, { type: 'success' });
       await waitForInitialSync();
@@ -612,8 +758,10 @@ export function initAccount() {
       toast(result.error.message, { type: 'warn', duration: 6000 });
     } else if (result && result.session) {
       toast(`Signed in as ${result.session.user.display_name}`, { type: 'success' });
-    } else if (result && result.recovery) {
-      openRecoveryModal(result.recovery);
+    } else if (result && result.reset) {
+      openRecoveryModal(result.reset);
+    } else if (result && result.login2fa) {
+      openLoginCodeModal(result.login2fa);
     }
     renderAccountButton();
   }).catch((err) => {

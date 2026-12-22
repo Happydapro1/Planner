@@ -234,16 +234,33 @@ export async function signUp({ email, password, displayName, termsAccepted, priv
 }
 
 export async function signIn({ email, password }) {
-  const json = await api('/auth/v1/token?grant_type=password', {
-    method: 'POST',
-    body: { email, password },
-  });
-  const next = sessionFrom(json);
+  const result = await accountFunction({ action: 'login-start', email, password });
+  if (result && result.requires_2fa) {
+    return { requires2FA: true, challengeId: result.challenge_id, email: result.email || email };
+  }
+  const next = sessionFrom(result && result.session);
   if (!next) throw new Error('Could not start your session. Try again.');
   saveSession(next);
   await upsertProfile(next).catch(() => {});
   emit('signin');
+  return { session: next };
+}
+
+/** Finish a login that needs a 6-digit email code. */
+export async function verifyLoginCode(challengeId, code) {
+  const result = await accountFunction({ action: 'login-verify', challenge_id: challengeId, code });
+  const next = sessionFrom(result && result.session);
+  if (!next) throw new Error('Could not finish login. Try again.');
+  saveSession(next);
+  await upsertProfile(next).catch(() => {});
+  emit('signin');
   return next;
+}
+
+/** Send a new 6-digit login code for the current login attempt. */
+export async function resendLoginCode(challengeId) {
+  await accountFunction({ action: 'login-resend', challenge_id: challengeId });
+  return true;
 }
 
 /** Change the display name of the signed-in account. */
@@ -348,7 +365,7 @@ export async function signOut() {
   emit('signout');
 }
 
-/* Password reset uses Supabase Auth email codes. Account deletion uses the tempo-account Edge Function. */
+/* Account emails, 2FA and password reset use the tempo-account Edge Function (Mailtrap). */
 
 async function accountFunction(payload, { token } = {}) {
   let res;
@@ -383,41 +400,77 @@ async function accountFunction(payload, { token } = {}) {
   return data || {};
 }
 
-export async function requestPasswordReset(email) {
-  const clean = String(email ?? '').trim().toLowerCase();
-  if (!clean || clean.length > 254 || !EMAIL_RE.test(clean)) throw new Error('Enter a valid email address.');
-  const query = new URLSearchParams({ redirect_to: APP_URL }).toString();
-  await api(`/auth/v1/recover?${query}`, { method: 'POST', body: { email: clean } });
-  return { ok: true };
-}
-
-export async function confirmPasswordReset(email, resetToken, password) {
-  const problem = passwordError(password);
-  if (problem) throw new Error(problem);
-  const token = String(resetToken || '');
-  if (!token) throw new Error('This reset link is not valid. Request a new one.');
-  await api('/auth/v1/user', { method: 'PUT', token, body: { password: String(password) } });
-  try {
-    await api('/auth/v1/logout', { method: 'POST', token });
-  } catch {
-    /* password is already changed */
-  }
-  return { ok: true };
-}
-
-export async function deleteAccount() {
+async function accountAuthed(payload) {
   let active = await ensureFreshSession();
-  if (!active) throw new Error('Log in again to delete your account.');
+  if (!active) throw new Error('Log in again to continue.');
   try {
-    await accountFunction({ action: 'delete-account' }, { token: active.access_token });
+    return await accountFunction(payload, { token: active.access_token });
   } catch (err) {
     if (err.status === 401 && session && session.refresh_token) {
       active = await refreshOnce();
-      await accountFunction({ action: 'delete-account' }, { token: active.access_token });
-    } else {
-      throw err;
+      return accountFunction(payload, { token: active.access_token });
     }
+    throw err;
   }
+}
+
+/** Read the signed-in user's two-factor setting. */
+export async function getTwoFactorStatus() {
+  const result = await accountAuthed({ action: 'security-status' });
+  return !!(result && result.two_factor_enabled);
+}
+
+/** Turn two-factor authentication on or off for the signed-in user. */
+export async function setTwoFactorEnabled(enabled) {
+  const result = await accountAuthed({ action: 'two-factor-set', enabled: !!enabled });
+  return !!(result && result.two_factor_enabled);
+}
+
+export async function requestPasswordReset(email) {
+  const clean = String(email ?? '').trim().toLowerCase();
+  if (!clean || clean.length > 254 || !EMAIL_RE.test(clean)) throw new Error('Enter a valid email address.');
+  const result = await accountFunction({ action: 'reset-request', email: clean });
+  return { ok: true, mode: result && result.mode === 'code' ? 'code' : 'link' };
+}
+
+async function checkPasswordResetLink(email, resetToken) {
+  const clean = String(email ?? '').trim().toLowerCase();
+  const token = String(resetToken || '');
+  if (!clean || !EMAIL_RE.test(clean) || !token) {
+    throw new Error('This reset link is not valid or has expired. Request a new one.');
+  }
+  await accountFunction({ action: 'reset-check', email: clean, reset_token: token });
+  return true;
+}
+
+/** Check a 6-digit reset code and return a short-lived reset token. */
+export async function verifyPasswordResetCode(email, code) {
+  const clean = String(email ?? '').trim().toLowerCase();
+  const value = String(code ?? '').trim();
+  if (!value || !/^\d{6}$/.test(value)) throw new Error('Enter the 6-digit code from the email.');
+  const result = await accountFunction({ action: 'reset-verify', email: clean, code: value });
+  const token = String((result && result.reset_token) || '');
+  if (!token) throw new Error('Code is not correct or has expired.');
+  return { ok: true, resetToken: token };
+}
+
+export async function confirmPasswordReset(email, resetToken, password) {
+  const clean = String(email ?? '').trim().toLowerCase();
+  const problem = passwordError(password);
+  if (problem) throw new Error(problem);
+  const token = String(resetToken || '');
+  if (!token) throw new Error('Reset session expired. Start again.');
+  const result = await accountFunction({
+    action: 'reset-confirm',
+    email: clean,
+    reset_token: token,
+    password: String(password),
+  });
+  return { ok: true, notified: !!(result && result.notified) };
+}
+
+export async function deleteAccount() {
+  await accountAuthed({ action: 'delete-account' });
   saveSession(null);
   emit('signout');
   return true;
@@ -466,7 +519,7 @@ export async function signInWithGoogle() {
 function cleanAuthUrl() {
   try {
     const url = new URL(window.location.href);
-    ['code', 'error', 'error_description', 'error_code', 'state', 'auth_verifier'].forEach((k) => url.searchParams.delete(k));
+    ['code', 'error', 'error_description', 'error_code', 'state', 'auth_verifier', 'reset_token', 'reset_email'].forEach((k) => url.searchParams.delete(k));
     if (url.hash && url.hash.includes('access_token=')) url.hash = '';
     window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
   } catch {
@@ -489,25 +542,24 @@ export async function initAuth() {
     cleanAuthUrl();
     return { error: new Error(mapServerError(errorText, 400)) };
   }
+  const resetToken = url.searchParams.get('reset_token');
+  const resetEmail = url.searchParams.get('reset_email');
+  if (resetToken || resetEmail) {
+    cleanAuthUrl();
+    if (!resetToken || !resetEmail) {
+      return { error: new Error('This reset link is not valid or has expired. Request a new one.') };
+    }
+    try {
+      await checkPasswordResetLink(resetEmail, resetToken);
+      return { reset: { email: String(resetEmail).trim().toLowerCase(), resetToken } };
+    } catch (err) {
+      return { error: err };
+    }
+  }
   const code = url.searchParams.get('code');
   const hashAccess = hash.get('access_token');
-  const recoveryType = hash.get('type') === 'recovery' || url.searchParams.get('type') === 'recovery';
   if (!code && !hashAccess) return null;
   try {
-    if (recoveryType && hashAccess) {
-      const userRaw = await api('/auth/v1/user', { token: hashAccess });
-      const recovery = sessionFrom({
-        access_token: hashAccess,
-        refresh_token: hash.get('refresh_token') || '',
-        expires_at: Number(hash.get('expires_at'))
-          || (Math.floor(Date.now() / 1000) + (Number(hash.get('expires_in')) || 3600)),
-        user: userRaw,
-      });
-      if (!recovery) throw new Error('Could not open the reset link. Request a new one.');
-      saveSession(null);
-      cleanAuthUrl();
-      return { recovery };
-    }
     if (code) {
       let stored = null;
       try {
@@ -525,14 +577,22 @@ export async function initAuth() {
       });
       const next = sessionFrom(json);
       if (!next) throw new Error('Could not finish sign-in. Try again.');
-      saveSession(next);
       try {
         localStorage.removeItem(PKCE_KEY);
       } catch {
         /* ignore */
       }
-      await upsertProfile(next).catch(() => {});
+      const check = await accountFunction({
+        action: 'google-start',
+        refresh_token: next.refresh_token || '',
+        expires_at: next.expires_at,
+      }, { token: next.access_token });
       cleanAuthUrl();
+      if (check && check.requires_2fa) {
+        return { login2fa: { challengeId: check.challenge_id, email: check.email || next.user.email } };
+      }
+      saveSession(next);
+      await upsertProfile(next).catch(() => {});
       emit('signin');
       return { session: next };
     }

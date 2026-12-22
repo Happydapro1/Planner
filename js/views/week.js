@@ -3,7 +3,7 @@
 import * as store from '../store.js?v=3';
 import { icon, pageHead, toast } from '../ui.js';
 import { openEventModal } from '../event-modal.js?v=13';
-import { getSession } from '../auth.js?v=7';
+import { getSession } from '../auth.js?v=8';
 import { openTaskModal } from '../task-modal.js?v=3';
 import { scheduleTask } from '../schedule.js?v=3';
 import {

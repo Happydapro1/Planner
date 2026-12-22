@@ -2,7 +2,8 @@
 
 import * as store from '../store.js?v=3';
 import { icon, pageHead, toast, confirmDialog, beep } from '../ui.js';
-import { openEventModal } from '../event-modal.js?v=12';
+import { openEventModal } from '../event-modal.js?v=13';
+import { linkifyNotes } from '../links.js?v=1';
 import { openTaskModal } from '../task-modal.js?v=3';
 import {
   dateKey, parseKey, esc, formatLongDate, isToday, timeLabel, diffDays,
@@ -12,6 +13,7 @@ let saveTimer = null;
 let statusTimer = null;
 const drafts = new Map();
 let search = '';
+let previewMode = false;
 
 function flushNote(date) {
   if (!date) return;
@@ -118,15 +120,17 @@ export function renderNotes(root, state) {
               <div class="note-sub" data-note-status>Saved locally</div>
             </div>
             <div class="note-actions">
+              <button type="button" class="btn btn-sm btn-ghost note-preview-btn" data-note-preview-toggle aria-pressed="${previewMode ? 'true' : 'false'}" title="Preview note with clickable links">${icon('book')} <span data-note-preview-label>${previewMode ? 'Edit' : 'Preview'}</span></button>
               <button type="button" class="icon-btn icon-btn-sm" data-note-copy title="Copy note">${icon('copy')}</button>
               <button type="button" class="icon-btn icon-btn-sm" data-note-delete title="Delete note">${icon('trash')}</button>
             </div>
           </div>
-          <textarea class="note-editor" data-editor spellcheck="true"
+          <textarea class="note-editor" data-editor spellcheck="true" ${previewMode ? 'hidden' : ''}
             placeholder="How did today go? What matters tomorrow?">${esc(text)}</textarea>
+          <div class="note-preview" data-note-preview ${previewMode ? '' : 'hidden'}></div>
           <div class="note-foot">
             <span data-note-words>${wordsIn(text)} words</span>
-            <span class="note-foot-hint">Autosaved in your browser · ⌘S to save</span>
+            <span class="note-foot-hint">Autosaved · Links open in Preview</span>
           </div>
           <div class="note-context">
             <div class="note-context-head">
@@ -192,6 +196,44 @@ function mount(root, state, selected, date) {
   const editor = root.querySelector('[data-editor]');
   const words = root.querySelector('[data-note-words]');
   const status = root.querySelector('[data-note-status]');
+  const previewEl = root.querySelector('[data-note-preview]');
+  const previewToggle = root.querySelector('[data-note-preview-toggle]');
+  const previewLabel = root.querySelector('[data-note-preview-label]');
+
+  const saveNow = () => {
+    drafts.set(selected, editor.value);
+    flushNote(selected);
+  };
+
+  const paintPreview = () => {
+    if (!previewEl) return;
+    if (!editor.value.trim()) {
+      previewEl.innerHTML = '<p class="note-preview-empty">Nothing to preview yet.</p>';
+    } else {
+      previewEl.innerHTML = linkifyNotes(editor.value);
+    }
+  };
+
+  const applyPreviewMode = () => {
+    editor.hidden = previewMode;
+    if (previewEl) previewEl.hidden = !previewMode;
+    if (previewToggle) {
+      previewToggle.setAttribute('aria-pressed', previewMode ? 'true' : 'false');
+      previewToggle.title = previewMode ? 'Edit note' : 'Preview note with clickable links';
+    }
+    if (previewLabel) previewLabel.textContent = previewMode ? 'Edit' : 'Preview';
+    if (previewMode) {
+      saveNow();
+      paintPreview();
+    }
+  };
+
+  previewToggle?.addEventListener('click', () => {
+    previewMode = !previewMode;
+    applyPreviewMode();
+    if (!previewMode) editor.focus();
+  });
+  applyPreviewMode();
 
   const markSaving = () => {
     clearTimeout(statusTimer);
@@ -210,6 +252,7 @@ function mount(root, state, selected, date) {
     drafts.set(selected, editor.value);
     if (words) words.textContent = `${wordsIn(editor.value)} words`;
     updateItemPreview(editor.value);
+    if (previewMode) paintPreview();
     markSaving();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
@@ -226,11 +269,6 @@ function mount(root, state, selected, date) {
       toast('Note saved', { type: 'success' });
     }
   });
-
-  const saveNow = () => {
-    drafts.set(selected, editor.value);
-    flushNote(selected);
-  };
 
   root.querySelectorAll('[data-note]').forEach((btn) => {
     btn.addEventListener('click', () => {

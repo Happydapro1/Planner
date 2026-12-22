@@ -1,9 +1,11 @@
 /* Cloud sync for signed-in users: planner data, conflicts, and daily cloud backups. */
 
 import * as store from './store.js?v=3';
-import { getSession, onAuthChange, authFetch } from './auth.js?v=3';
+import { getSession, onAuthChange, authFetch } from './auth.js?v=4';
 import { openModal, toast } from './ui.js';
-import { dateKey } from './util.js';
+import { dateKey, addDays } from './util.js';
+
+const CLOUD_BACKUP_DAYS = 7;
 
 const listeners = new Set();
 let uid = null;
@@ -207,6 +209,14 @@ async function ensureCloudBackup(data, settings) {
       },
       headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
     });
+    try {
+      const cutoff = dateKey(addDays(new Date(), -(CLOUD_BACKUP_DAYS - 1)));
+      await authFetch(`/rest/v1/planner_backups?user_id=eq.${encodeURIComponent(targetUid)}&backup_date=lt.${cutoff}`, {
+        method: 'DELETE',
+      });
+    } catch {
+      /* old cloud backups are cleaned up on the next daily save */
+    }
   } catch {
     if (cloudBackupKey === key) cloudBackupKey = '';
   }

@@ -2942,6 +2942,38 @@ body, .sidebar, .topbar, .card, .sidebar-card, .sidebar-today {
   .task-actions { opacity: 1; }
 }
 
+/* ------------------------------------------------- 11c. Notes preview, backups & account */
+
+.note-preview {
+  flex: 1;
+  min-height: 280px;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.note-preview[hidden], .note-editor[hidden], .forgot-step[hidden] { display: none; }
+.note-preview-empty { color: var(--muted); font-style: italic; }
+.note-preview-btn { flex: none; }
+.backup-controls { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; flex: none; }
+.backup-controls .select { max-width: 230px; }
+.name-edit-row { display: flex; align-items: center; gap: 6px; }
+.name-edit-row .input { flex: 1; min-width: 0; }
+.input[readonly] { background: var(--panel-2); color: var(--text-2); cursor: default; }
+.auth-forgot-row { display: flex; justify-content: flex-end; margin-top: -5px; }
+.forgot-links { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.input-code { font-size: 18px; letter-spacing: .3em; text-align: center; font-variant-numeric: tabular-nums; }
+@media (max-width: 480px) {
+  .backup-controls { justify-content: flex-start; }
+  .backup-controls .select { max-width: 100%; flex: 1 1 160px; }
+}
+
 /* ------------------------------------------------- 11b. Notes links & options */
 
 .notes-editor {

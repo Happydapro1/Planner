@@ -1,10 +1,10 @@
-/* One automatic local backup snapshot per day, kept for 14 days. */
+/* One automatic local backup snapshot per day, kept for one week (7 days). */
 
 import * as store from './store.js?v=3';
 import { dateKey } from './util.js';
 
 const BACKUP_KEY = 'tempo.backups.v1';
-const MAX_DAYS = 14;
+export const MAX_DAYS = 7;
 
 function readBackups() {
   try {
@@ -12,7 +12,8 @@ function readBackups() {
     if (!Array.isArray(list)) return [];
     return list
       .filter((b) => b && typeof b.date === 'string' && b.payload && typeof b.payload === 'object')
-      .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+      .slice(0, MAX_DAYS);
   } catch {
     return [];
   }
@@ -73,7 +74,19 @@ export function restoreBackup(backup) {
   return true;
 }
 
+function pruneStoredBackups() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(BACKUP_KEY) || '[]');
+    if (!Array.isArray(stored)) return;
+    const kept = readBackups();
+    if (stored.length !== kept.length) localStorage.setItem(BACKUP_KEY, JSON.stringify(kept));
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
 export function initBackup() {
+  pruneStoredBackups();
   saveDailyBackupIfNeeded();
   store.subscribe(() => {
     saveDailyBackupIfNeeded();

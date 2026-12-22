@@ -54,6 +54,7 @@ export const ICON = {
   skipForward: svg('<path d="M5 5v14l11-7L5 5z"/><path d="M19 5v14"/>'),
   shuffle: svg('<path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>'),
   volume: svg('<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9a4 4 0 010 6"/>'),
+  logout: svg('<path d="M10 4H5a2 2 0 00-2 2v12a2 2 0 002 2h5"/><path d="M15 8l4 4-4 4M19 12H9"/>'),
 };
 
 /** Wrap an icon in a span so it can be styled/sized consistently. */

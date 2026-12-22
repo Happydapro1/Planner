@@ -6,6 +6,9 @@ const SUPABASE_KEY = 'sb_publishable_5_KzQu__kXI8TmzsVoxXpw_5cXpUKaZ';
 const SESSION_KEY = 'tempo.auth.session.v1';
 const PKCE_KEY = 'tempo.auth.pkce.v1';
 
+const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+const NAME_RE = /^[\p{L}\p{M} .'-]+$/u;
+
 const listeners = new Set();
 let session = loadSession();
 let refreshPromise = null;
@@ -161,6 +164,27 @@ export function getSession() {
   return session;
 }
 
+export function normalizeDisplayName(value) {
+  return String(value ?? '').replace(/\s+/g, ' ').trim();
+}
+
+export function displayNameError(value) {
+  const name = normalizeDisplayName(value);
+  if (name.length < 2) return 'Enter your name (at least 2 characters).';
+  if (name.length > 50) return 'Name must be 50 characters or fewer.';
+  if (!NAME_RE.test(name)) return 'Name can use letters, spaces, hyphens, apostrophes and periods only.';
+  return '';
+}
+
+export function passwordError(password) {
+  const p = String(password ?? '');
+  if (p.length < 8) return 'Password must have at least 8 characters.';
+  if (p.length > 128) return 'Password must be 128 characters or fewer.';
+  if (/[\u0000-\u001f\u007f]/.test(p)) return 'Password cannot contain control characters.';
+  if (!/[A-Za-z]/.test(p) || !/\d/.test(p)) return 'Password must include a letter and a number.';
+  return '';
+}
+
 export function isSignedIn() {
   return !!session;
 }
@@ -211,6 +235,40 @@ export async function signIn({ email, password }) {
   await upsertProfile(next).catch(() => {});
   emit('signin');
   return next;
+}
+
+/** Change the display name of the signed-in account. */
+export async function updateDisplayName(value) {
+  const name = normalizeDisplayName(value);
+  const problem = displayNameError(name);
+  if (problem) throw new Error(problem);
+  const active = await ensureFreshSession();
+  if (!active) throw new Error('Log in again to change your name.');
+  let meta = {};
+  try {
+    const me = await api('/auth/v1/user', { token: active.access_token });
+    if (me && me.user_metadata && typeof me.user_metadata === 'object') meta = me.user_metadata;
+  } catch {
+    /* keep the update going with only the display name */
+  }
+  const json = await api('/auth/v1/user', {
+    method: 'PUT',
+    token: active.access_token,
+    body: { data: { ...meta, display_name: name } },
+  });
+  const parsed = parseUser(json) || active.user;
+  const next = {
+    ...active,
+    user: {
+      ...active.user,
+      display_name: name,
+      avatar_url: parsed.avatar_url || active.user.avatar_url,
+    },
+  };
+  saveSession(next);
+  await upsertProfile(next).catch(() => {});
+  emit('profile');
+  return next.user;
 }
 
 async function doRefresh() {
@@ -279,6 +337,86 @@ export async function signOut() {
     }
   }
   emit('signout');
+}
+
+/* Password reset and account deletion use the tempo-account Edge Function. */
+
+async function accountFunction(payload, { token } = {}) {
+  let res;
+  try {
+    res = await fetch(`${SUPABASE_URL}/functions/v1/tempo-account`, {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_KEY,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new Error('Could not reach the server. Check your connection and try again.');
+  }
+  const text = await res.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+  if (!res.ok) {
+    const raw = data?.error || data?.message || `Request failed (${res.status})`;
+    const err = new Error(String(raw));
+    err.status = res.status;
+    throw err;
+  }
+  return data || {};
+}
+
+export async function requestPasswordReset(email) {
+  const clean = String(email ?? '').trim().toLowerCase();
+  if (!clean || clean.length > 254 || !EMAIL_RE.test(clean)) throw new Error('Enter a valid email address.');
+  return accountFunction({ action: 'reset-request', email: clean });
+}
+
+export async function verifyPasswordResetCode(email, code) {
+  const clean = String(email ?? '').trim().toLowerCase();
+  const value = String(code ?? '').trim();
+  if (!/^\d{6}$/.test(value)) throw new Error('Enter the 6-digit code from the email.');
+  const data = await accountFunction({ action: 'reset-verify', email: clean, code: value });
+  if (!data.reset_token) throw new Error('Could not check the code. Try again.');
+  return data;
+}
+
+export async function confirmPasswordReset(email, resetToken, password) {
+  const clean = String(email ?? '').trim().toLowerCase();
+  const problem = passwordError(password);
+  if (problem) throw new Error(problem);
+  return accountFunction({
+    action: 'reset-confirm',
+    email: clean,
+    reset_token: String(resetToken || ''),
+    password: String(password),
+  });
+}
+
+export async function deleteAccount() {
+  let active = await ensureFreshSession();
+  if (!active) throw new Error('Log in again to delete your account.');
+  try {
+    await accountFunction({ action: 'delete-account' }, { token: active.access_token });
+  } catch (err) {
+    if (err.status === 401 && session && session.refresh_token) {
+      active = await refreshOnce();
+      await accountFunction({ action: 'delete-account' }, { token: active.access_token });
+    } else {
+      throw err;
+    }
+  }
+  saveSession(null);
+  emit('signout');
+  return true;
 }
 
 function base64Url(bytes) {

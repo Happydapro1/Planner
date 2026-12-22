@@ -3,7 +3,10 @@
 import * as store from '../store.js?v=3';
 import { icon, pageHead, toast, confirmDialog, beep } from '../ui.js';
 import { importIcsFile } from '../ics.js?v=3';
-import { getLocalBackups, restoreBackup } from '../backup.js?v=1';
+import { getLocalBackups, restoreBackup } from '../backup.js?v=2';
+import {
+  getSession, updateDisplayName, normalizeDisplayName, displayNameError, signOut, deleteAccount,
+} from '../auth.js?v=4';
 import {
   dateKey, parseKey, timeInputValue, parseTimeValue, downloadFile, readFileText,
   esc, pad2, addDays, DAY_NAMES, formatLongDate,
@@ -19,6 +22,8 @@ const REMINDER_OPTIONS = [
   ['30', '30 minutes before'],
   ['60', '1 hour before'],
 ];
+
+let nameUnlocked = false;
 
 function icsEscape(value) {
   return String(value || '')
@@ -97,8 +102,17 @@ export function renderSettings(root, state) {
       return 0;
     }
   })();
+  const session = getSession();
   const backups = getLocalBackups();
   const latestBackup = backups[0] || null;
+  const todayKey = dateKey(new Date());
+  const backupOptions = backups.map((b) => {
+    const when = new Date(b.savedAt || parseKey(b.date) || Date.now());
+    const label = `${formatLongDate(when)}${b.date === todayKey ? ' (today)' : ''}`;
+    return `<option value="${esc(b.date)}">${esc(label)}</option>`;
+  }).join('');
+  const accountName = session && session.user ? String(session.user.display_name || '') : '';
+  const nameLocked = !!session && !nameUnlocked;
 
   const html = `
     <section class="page page-settings">
@@ -112,10 +126,18 @@ export function renderSettings(root, state) {
       <div class="settings-grid">
         <div class="card settings-card">
           <div class="card-head"><h2>${icon('settings')} General</h2></div>
-          <label class="field">
-            <span class="field-label">Your name</span>
-            <input class="input" data-setting="name" value="${esc(s.name)}" placeholder="Used in your greeting" maxlength="40">
-          </label>
+          <div class="field">
+            <label class="field-label" for="settings-name">Your name</label>
+            ${session
+              ? `<div class="name-edit-row">
+                  <input class="input" id="settings-name" data-account-name value="${esc(accountName)}" placeholder="Your display name" maxlength="50" ${nameLocked ? 'readonly' : ''}>
+                  ${nameLocked
+                    ? `<button type="button" class="btn btn-sm" data-unlock-name title="Unlock to change your display name">${icon('edit')} Change</button>`
+                    : `<button type="button" class="btn btn-sm btn-primary" data-save-name>Save name</button>`}
+                </div>
+                <span class="form-row-note">${nameLocked ? 'Locked to your Tempo account name. Press Change to edit it.' : 'This updates your account name and your greeting.'}</span>`
+              : `<input class="input" id="settings-name" data-setting="name" value="${esc(s.name)}" placeholder="Used in your greeting" maxlength="40">`}
+          </div>
           <div class="setting-row">
             <div class="setting-text"><strong>Start tab</strong><small>Tab shown when you open Tempo</small></div>
             <select class="select select-sm" data-setting="startView">
@@ -314,17 +336,24 @@ export function renderSettings(root, state) {
             <div class="setting-text">
               <strong>Daily backup</strong>
               <small>${latestBackup
-                ? `Last saved ${formatLongDate(new Date(latestBackup.savedAt))} · ${backups.length} day${backups.length === 1 ? '' : 's'} kept`
-                : 'Saves one copy each day on this device'}</small>
+                ? `One copy each day · Keeps up to 7 days (${backups.length} saved)`
+                : 'Saves one copy each day on this device · Keeps up to 7 days'}</small>
             </div>
-            <button type="button" class="btn btn-sm" data-restore-backup ${latestBackup ? '' : 'disabled'}>${icon('reset')} Restore latest</button>
+            <div class="backup-controls">
+              <select class="select select-sm" data-backup-day aria-label="Choose backup day" ${latestBackup ? '' : 'disabled'}>${backupOptions}</select>
+              <button type="button" class="btn btn-sm" data-restore-backup ${latestBackup ? '' : 'disabled'}>${icon('reset')} Restore</button>
+            </div>
           </div>
         </div>
 
         <div class="card settings-card">
           <div class="card-head"><h2>${icon('alert')} Danger zone</h2></div>
-          <p class="settings-note">Reset clears everything on this device. You can reload the sample data to explore first.</p>
+          <p class="settings-note">${session
+            ? 'Account actions affect every device. Delete account removes your account, synced planner and cloud backups for good.'
+            : 'Reset clears everything on this device. You can reload the sample data to explore first.'}</p>
           <div class="data-actions">
+            ${session ? `<button type="button" class="btn btn-sm btn-ghost" data-account-logout>${icon('logout')} Log out</button>
+              <button type="button" class="btn btn-sm btn-danger-outline" data-delete-account>${icon('trash')} Delete account</button>` : ''}
             <button type="button" class="btn btn-sm btn-ghost" data-sample>${icon('sparkles')} Load demo data</button>
             <button type="button" class="btn btn-sm btn-danger-outline" data-reset>${icon('trash')} Reset everything</button>
           </div>
@@ -380,6 +409,52 @@ function mount(root) {
       el.addEventListener('blur', commit);
     } else {
       el.addEventListener('change', commit);
+    }
+  });
+
+  const accountNameInput = root.querySelector('[data-account-name]');
+  const saveNameBtn = root.querySelector('[data-save-name]');
+  root.querySelector('[data-unlock-name]')?.addEventListener('click', () => {
+    nameUnlocked = true;
+    renderSettings(root, store.get());
+    setTimeout(() => root.querySelector('[data-account-name]')?.focus(), 30);
+  });
+  const commitAccountName = async () => {
+    if (!accountNameInput || !saveNameBtn || saveNameBtn.disabled) return;
+    const name = normalizeDisplayName(accountNameInput.value);
+    const problem = displayNameError(name);
+    if (problem) {
+      toast(problem, { type: 'warn' });
+      accountNameInput.focus();
+      return;
+    }
+    const session = getSession();
+    if (!session || !session.user) return;
+    if (name === session.user.display_name) {
+      nameUnlocked = false;
+      renderSettings(root, store.get());
+      return;
+    }
+    saveNameBtn.disabled = true;
+    saveNameBtn.textContent = 'Saving…';
+    nameUnlocked = false;
+    try {
+      await updateDisplayName(name);
+      store.mutate((st) => {
+        st.settings.name = name;
+      }, { history: false });
+      toast('Display name updated', { type: 'success' });
+    } catch (err) {
+      nameUnlocked = true;
+      renderSettings(root, store.get());
+      toast((err && err.message) || 'Could not update the name. Try again.', { type: 'warn' });
+    }
+  };
+  saveNameBtn?.addEventListener('click', commitAccountName);
+  accountNameInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitAccountName();
     }
   });
 
@@ -523,20 +598,23 @@ function mount(root) {
   });
 
   root.querySelector('[data-restore-backup]')?.addEventListener('click', async () => {
-    const latest = getLocalBackups()[0];
-    if (!latest) {
+    const list = getLocalBackups();
+    const picked = root.querySelector('[data-backup-day]')?.value;
+    const backup = list.find((b) => b.date === picked) || list[0];
+    if (!backup) {
       toast('No backup is saved yet', { type: 'warn' });
       return;
     }
+    const when = new Date(backup.savedAt || parseKey(backup.date) || Date.now());
     const ok = await confirmDialog({
       title: 'Restore daily backup?',
-      message: `Restore the planner saved on ${formatLongDate(new Date(latest.savedAt))}? Current events, tasks, notes and categories will be replaced.`,
+      message: `Restore the planner saved on ${formatLongDate(when)}? Current events, tasks, notes and categories will be replaced.`,
       confirmText: 'Restore',
       danger: true,
     });
     if (!ok) return;
     const before = store.exportPayload();
-    restoreBackup(latest);
+    restoreBackup(backup);
     toast('Backup restored', {
       type: 'success',
       action: { label: 'Undo', onClick: () => store.replaceAll(JSON.parse(before)) },
@@ -633,5 +711,32 @@ function mount(root) {
     if (!ok) return;
     store.resetAll(false);
     toast('Planner reset', { type: 'success' });
+  });
+
+  root.querySelector('[data-account-logout]')?.addEventListener('click', async () => {
+    const ok = await confirmDialog({
+      title: 'Log out?',
+      message: 'Your planner stays on this device. Log in again to sync new changes.',
+      confirmText: 'Log out',
+    });
+    if (!ok) return;
+    await signOut();
+    toast('Logged out', { type: 'info' });
+  });
+
+  root.querySelector('[data-delete-account]')?.addEventListener('click', async () => {
+    const ok = await confirmDialog({
+      title: 'Delete your account?',
+      message: 'This removes your Tempo account, synced planner data and cloud backups. It cannot be undone. Your planner on this device stays.',
+      confirmText: 'Delete account',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await deleteAccount();
+      toast('Account deleted', { type: 'success' });
+    } catch (err) {
+      toast((err && err.message) || 'Could not delete the account. Try again.', { type: 'warn' });
+    }
   });
 }

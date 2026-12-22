@@ -340,7 +340,7 @@ function openLoginCodeModal(pending) {
     title: 'Enter your login code',
     subtitle: `We sent a 6-digit code to ${email || 'your email'}`,
     size: 'md',
-    className: 'modal-auth',
+    className: 'modal-auth modal-login-code',
     body: `
       <form class="form auth-form" id="login-code-form" novalidate>
         <label class="field">
@@ -356,13 +356,30 @@ function openLoginCodeModal(pending) {
         <button type="button" class="link-btn" data-login-back>Back to login</button>
       </div>
       <p class="form-row-note login-code-note">If you did not get the code email, check your spam folder. You can also press Resend code.</p>`,
-    onClose: () => cancelPendingLogin(),
+    onClose: () => {
+      clearInterval(resendTimer);
+      cancelPendingLogin();
+    },
   });
   const el = modal.el;
   const form = el.querySelector('#login-code-form');
   const btn = form.querySelector('button[type="submit"]');
   const input = form.elements.code;
   const resendBtn = el.querySelector('[data-login-resend]');
+  let resendReadyAt = Date.now() + 30000;
+  const updateResend = () => {
+    if (!resendBtn) return;
+    const waitMs = resendReadyAt - Date.now();
+    if (waitMs > 0) {
+      resendBtn.disabled = true;
+      resendBtn.textContent = `Resend code (${Math.ceil(waitMs / 1000)}s)`;
+    } else {
+      resendBtn.disabled = false;
+      resendBtn.textContent = 'Resend code';
+    }
+  };
+  updateResend();
+  const resendTimer = setInterval(updateResend, 250);
   input.addEventListener('input', () => {
     const digits = input.value.replace(/\D+/g, '').slice(0, 6);
     if (input.value !== digits) input.value = digits;
@@ -393,16 +410,18 @@ function openLoginCodeModal(pending) {
   resendBtn?.addEventListener('click', async () => {
     if (resendBtn.disabled) return;
     resendBtn.disabled = true;
-    const oldText = resendBtn.textContent;
     resendBtn.textContent = 'Sending…';
     try {
       await resendLoginCode();
+      resendReadyAt = Date.now() + 30000;
       toast('A new login code is on its way', { type: 'info' });
     } catch (err) {
-      toast((err && err.message) || 'Could not send a new code. Try again.', { type: 'warn' });
+      const message = (err && err.message) || 'Could not send a new code. Try again.';
+      const wait = /Wait (\d+) seconds/.exec(message);
+      if (wait) resendReadyAt = Date.now() + Number(wait[1]) * 1000;
+      toast(message, { type: 'warn' });
     } finally {
-      resendBtn.disabled = false;
-      resendBtn.textContent = oldText;
+      updateResend();
     }
   });
   el.querySelector('[data-login-back]')?.addEventListener('click', () => {

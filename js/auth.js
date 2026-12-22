@@ -388,7 +388,7 @@ export async function signOut() {
   emit('signout');
 }
 
-/* Login codes use EmailJS from the browser. Password reset links and password change alerts use Supabase Auth emails. Two-factor settings and account deletion use the tempo-account Edge Function. */
+/* Login codes use EmailJS from the browser. Password reset links are made and checked by the tempo-account Edge Function and sent with EmailJS. Two-factor settings and account deletion also use that Edge Function. */
 
 async function accountFunction(payload, { token } = {}) {
   let res;
@@ -449,25 +449,35 @@ export async function setTwoFactorEnabled(enabled) {
   return !!(result && result.two_factor_enabled);
 }
 
+const RESET_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+
+/** Ask the server to email a one-time password reset link. */
 export async function requestPasswordReset(email) {
   const clean = String(email ?? '').trim().toLowerCase();
   if (!clean || clean.length > 254 || !EMAIL_RE.test(clean)) throw new Error('Enter a valid email address.');
-  const query = new URLSearchParams({ redirect_to: APP_URL }).toString();
-  await api(`/auth/v1/recover?${query}`, { method: 'POST', body: { email: clean } });
+  await accountFunction({ action: 'password-reset-request', email: clean });
   return { ok: true };
 }
 
+/** Check a reset link token before the popup opens. */
+export async function validatePasswordResetToken(resetToken) {
+  const token = String(resetToken || '').trim();
+  if (!RESET_TOKEN_RE.test(token)) {
+    throw new Error('This reset link is not valid or has expired. Request a new one.');
+  }
+  const result = await accountFunction({ action: 'password-reset-validate', token });
+  return { email: String((result && result.email) || ''), token };
+}
+
+/** Save a new password with a one-time reset link token. */
 export async function confirmPasswordReset(email, resetToken, password) {
   const problem = passwordError(password);
   if (problem) throw new Error(problem);
-  const token = String(resetToken || '');
-  if (!token) throw new Error('This reset link is not valid. Request a new one.');
-  await api('/auth/v1/user', { method: 'PUT', token, body: { password: String(password) } });
-  try {
-    await api('/auth/v1/logout', { method: 'POST', token });
-  } catch {
-    /* password is already changed */
+  const token = String(resetToken || '').trim();
+  if (!RESET_TOKEN_RE.test(token)) {
+    throw new Error('This reset link is not valid or has expired. Request a new one.');
   }
+  await accountFunction({ action: 'password-reset-confirm', token, password: String(password) });
   return { ok: true };
 }
 
@@ -532,8 +542,10 @@ export async function signInWithGoogle() {
 function cleanAuthUrl() {
   try {
     const url = new URL(window.location.href);
-    ['code', 'error', 'error_description', 'error_code', 'state', 'auth_verifier'].forEach((k) => url.searchParams.delete(k));
-    if (url.hash && url.hash.includes('access_token=')) url.hash = '';
+    ['code', 'error', 'error_description', 'error_code', 'state', 'auth_verifier', 'reset_token', 'type'].forEach((k) => url.searchParams.delete(k));
+    if (url.hash && (url.hash.includes('access_token=') || url.hash.includes('reset_token=') || url.hash.includes('type=recovery'))) {
+      url.hash = '';
+    }
     window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
   } catch {
     /* ignore */
@@ -555,25 +567,24 @@ export async function initAuth() {
     cleanAuthUrl();
     return { error: new Error(mapServerError(errorText, 400)) };
   }
+  const resetToken = hash.get('reset_token') || url.searchParams.get('reset_token');
+  if (resetToken) {
+    cleanAuthUrl();
+    try {
+      const reset = await validatePasswordResetToken(resetToken);
+      return { resetToken: reset };
+    } catch (err) {
+      return { error: err };
+    }
+  }
+  if (hash.get('type') === 'recovery' || url.searchParams.get('type') === 'recovery') {
+    cleanAuthUrl();
+    return { error: new Error('This reset link is not valid or has expired. Request a new one.') };
+  }
   const code = url.searchParams.get('code');
   const hashAccess = hash.get('access_token');
-  const recoveryType = hash.get('type') === 'recovery' || url.searchParams.get('type') === 'recovery';
   if (!code && !hashAccess) return null;
   try {
-    if (recoveryType && hashAccess) {
-      const userRaw = await api('/auth/v1/user', { token: hashAccess });
-      const recovery = sessionFrom({
-        access_token: hashAccess,
-        refresh_token: hash.get('refresh_token') || '',
-        expires_at: Number(hash.get('expires_at'))
-          || (Math.floor(Date.now() / 1000) + (Number(hash.get('expires_in')) || 3600)),
-        user: userRaw,
-      });
-      if (!recovery) throw new Error('Could not open the reset link. Request a new one.');
-      saveSession(null);
-      cleanAuthUrl();
-      return { recovery };
-    }
     if (code) {
       let stored = null;
       try {

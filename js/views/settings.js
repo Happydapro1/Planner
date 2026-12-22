@@ -140,22 +140,6 @@ export function renderSettings(root, state) {
   if (twoFactor.userId !== securityUid) {
     twoFactor = { userId: securityUid, enabled: false, loaded: false, busy: false, error: false };
   }
-  const securityCard = `
-    <div class="card settings-card">
-      <div class="card-head"><h2>${icon('lock')} Security</h2></div>
-      ${session
-        ? `<div class="setting-row">
-            <div class="setting-text">
-              <strong>Two-factor authentication</strong>
-              <small data-two-factor-hint>${twoFactor.error ? 'Could not load 2FA status. Reopen Settings to try again.' : (twoFactor.loaded ? twoFactorHintText(twoFactor.enabled) : 'Loading…')}</small>
-            </div>
-            <button type="button" class="switch ${twoFactor.enabled ? 'is-on' : ''}" role="switch" aria-checked="${twoFactor.enabled}" aria-label="Two-factor authentication" data-toggle-2fa ${twoFactor.loaded && !twoFactor.busy ? '' : 'disabled'}>
-              <span class="switch-knob"></span>
-            </button>
-          </div>`
-        : '<p class="settings-note">Sign in to turn on two-factor authentication. When it is on, Tempo emails you a 6-digit code when you log in with your password.</p>'}
-    </div>`;
-
   const html = `
     <section class="page page-settings">
       ${pageHead({
@@ -172,7 +156,7 @@ export function renderSettings(root, state) {
             <label class="field-label" for="settings-name">Your name</label>
             ${session
               ? `<div class="name-edit-row">
-                  <input class="input" id="settings-name" data-account-name value="${esc(accountName)}" placeholder="Your display name" maxlength="50" ${nameLocked ? 'readonly' : ''}>
+                  <input class="input" id="settings-name" data-account-name value="${esc(accountName)}" placeholder="Your display name" maxlength="50" ${nameLocked ? 'disabled title="Press Change to edit your name"' : ''}>
                   ${nameLocked
                     ? `<button type="button" class="btn btn-sm" data-unlock-name title="Unlock to change your display name">${icon('edit')} Change</button>`
                     : `<button type="button" class="btn btn-sm btn-primary" data-save-name>Save name</button>`}
@@ -210,8 +194,6 @@ export function renderSettings(root, state) {
             </select>
           </div>
         </div>
-
-        ${securityCard}
 
         <div class="card settings-card">
           <div class="card-head"><h2>${icon('calendar')} Planner</h2></div>
@@ -390,16 +372,34 @@ export function renderSettings(root, state) {
           </div>
         </div>
 
-        <div class="card settings-card">
+        <div class="card settings-card settings-card-wide">
           <div class="card-head"><h2>${icon('alert')} Danger zone</h2></div>
-          <p class="settings-note">${session
-            ? 'Account actions affect every device. Delete account removes your account, synced planner and cloud backups for good.'
-            : 'Reset clears everything on this device. You can reload the sample data to explore first.'}</p>
-          <div class="data-actions">
-            ${session ? `<button type="button" class="btn btn-sm btn-ghost" data-account-logout>${icon('logout')} Log out</button>
-              <button type="button" class="btn btn-sm btn-danger-outline" data-delete-account>${icon('trash')} Delete account</button>` : ''}
-            <button type="button" class="btn btn-sm btn-ghost" data-sample>${icon('sparkles')} Load demo data</button>
-            <button type="button" class="btn btn-sm btn-danger-outline" data-reset>${icon('trash')} Reset everything</button>
+          <div class="settings-group">
+            <h3 class="settings-group-title">Account settings</h3>
+            ${session
+              ? `<div class="setting-row">
+                  <div class="setting-text">
+                    <strong>Two-factor authentication</strong>
+                    <small data-two-factor-hint>${twoFactor.error ? 'Could not load 2FA status. Reopen Settings to try again.' : (twoFactor.loaded ? twoFactorHintText(twoFactor.enabled) : 'Loading…')}</small>
+                  </div>
+                  <button type="button" class="switch ${twoFactor.enabled ? 'is-on' : ''}" role="switch" aria-checked="${twoFactor.enabled}" aria-label="Two-factor authentication" data-toggle-2fa ${twoFactor.loaded && !twoFactor.busy ? '' : 'disabled'}>
+                    <span class="switch-knob"></span>
+                  </button>
+                </div>
+                <div class="data-actions">
+                  <button type="button" class="btn btn-sm btn-ghost" data-account-logout>${icon('logout')} Log out</button>
+                  <button type="button" class="btn btn-sm btn-danger-outline" data-delete-account>${icon('trash')} Delete account</button>
+                </div>
+                <p class="settings-note">Account actions affect every device. Delete account removes your account, synced planner and cloud backups for good.</p>`
+              : '<p class="settings-note">Sign in to manage account settings, including two-factor authentication.</p>'}
+          </div>
+          <div class="settings-group">
+            <h3 class="settings-group-title">This device</h3>
+            <p class="settings-note">Reset clears everything on this device. Load demo data first to explore.</p>
+            <div class="data-actions">
+              <button type="button" class="btn btn-sm btn-ghost" data-sample>${icon('sparkles')} Load demo data</button>
+              <button type="button" class="btn btn-sm btn-danger-outline" data-reset>${icon('trash')} Reset everything</button>
+            </div>
           </div>
         </div>
 

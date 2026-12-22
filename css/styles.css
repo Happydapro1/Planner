@@ -2966,7 +2966,8 @@ body, .sidebar, .topbar, .card, .sidebar-card, .sidebar-today {
 .name-edit-row { display: flex; align-items: center; gap: 6px; }
 .name-edit-row .input { flex: 1; min-width: 0; }
 .input[readonly] { background: var(--panel-2); color: var(--text-2); cursor: default; }
-.auth-forgot-row { display: flex; justify-content: flex-end; margin-top: -5px; }
+.auth-forgot-row { display: flex; justify-content: flex-start; margin: 0 0 6px; }
+.auth-forgot-row .link-btn { font-size: 11.5px; line-height: 1.4; }
 .forgot-links { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
 .input-code { font-size: 18px; letter-spacing: .3em; text-align: center; font-variant-numeric: tabular-nums; }
 @media (max-width: 480px) {

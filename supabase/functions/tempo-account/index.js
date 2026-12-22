@@ -1,6 +1,5 @@
-// Tempo account service: two-factor setting and permanent account deletion.
-// Login codes are generated in the browser and sent with EmailJS.
-// Password reset links and password change alerts use Supabase Auth.
+// Tempo account service: two-factor setting, account deletion and password reset links.
+// Password reset links and 6-digit login codes are sent with EmailJS.
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -8,6 +7,23 @@ const CORS = {
 };
 const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') || 'https://pmnhsancjmkmtdotdejt.supabase.co').replace(/\/$/, '');
 const SERVICE_KEY = Deno.env.get('TEMPO_SERVICE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SECRET_KEY') || '';
+
+const EMAILJS_SERVICE_ID = Deno.env.get('EMAILJS_SERVICE_ID') || 'service_ftwjalv';
+const EMAILJS_RESET_TEMPLATE_ID = Deno.env.get('EMAILJS_RESET_TEMPLATE_ID') || 'template_lg06u4k';
+const EMAILJS_PUBLIC_KEY = Deno.env.get('EMAILJS_PUBLIC_KEY') || 'jk-3NquOuq_r51-W4';
+const EMAILJS_PRIVATE_KEY = Deno.env.get('EMAILJS_PRIVATE_KEY') || '';
+const APP_URL = Deno.env.get('TEMPO_APP_URL') || 'https://planner-omega-five.vercel.app/';
+const APP_ORIGIN = (() => {
+  try { return new URL(APP_URL).origin; } catch { return 'https://planner-omega-five.vercel.app'; }
+})();
+
+const RESET_TTL_MIN = 15;
+const RESET_TTL_MS = RESET_TTL_MIN * 60 * 1000;
+const RESET_RATE_WINDOW_MS = 15 * 60 * 1000;
+const RESET_MAX_PER_EMAIL = 3;
+const RESET_MAX_PER_IP = 8;
+const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -76,6 +92,265 @@ async function deleteRows(path) {
   }
 }
 
+/* --------------------------------------------------------- password reset */
+
+function passwordProblem(password) {
+  const p = typeof password === 'string' ? password : '';
+  if (p.length < 8) return 'Password must have at least 8 characters.';
+  if (p.length > 128) return 'Password must be 128 characters or fewer.';
+  if (/[\u0000-\u001f\u007f]/.test(p)) return 'Password cannot contain control characters.';
+  if (!/[A-Za-z]/.test(p) || !/\d/.test(p)) return 'Password must include a letter and a number.';
+  return '';
+}
+
+function base64Url(bytes) {
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function newResetToken() {
+  return base64Url(crypto.getRandomValues(new Uint8Array(32)));
+}
+
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(value)));
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function clientIpHash(req) {
+  const forwarded = req.headers.get('x-forwarded-for') || '';
+  const ip = (forwarded.split(',')[0] || req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || '').trim();
+  if (!ip) return '';
+  return sha256Hex(`tempo-reset-ip:${ip.slice(0, 100)}`);
+}
+
+function resetLink(token) {
+  const url = new URL(APP_URL);
+  url.searchParams.delete('reset_token');
+  url.hash = `reset_token=${encodeURIComponent(token)}`;
+  return url.toString();
+}
+
+function resetEmailParams({ email, name, token }) {
+  const to = String(email || '').trim().toLowerCase();
+  const link = resetLink(token);
+  const minutes = RESET_TTL_MIN;
+  const message = `We received a request to reset the password for your Tempo account.\n\nOpen this link to choose a new password:\n${link}\n\nThis link works for ${minutes} minutes and can be used one time. If you did not ask for a password reset, you can ignore this email.`;
+  return {
+    to_email: to,
+    email: to,
+    user_email: to,
+    reply_to: to,
+    to_name: name || 'Tempo user',
+    name: 'Tempo',
+    from_name: 'Tempo',
+    app_name: 'Tempo',
+    subject: 'Reset your Tempo password',
+    title: 'Reset your Tempo password',
+    reset_link: link,
+    reset_url: link,
+    reset_password_link: link,
+    reset_password_url: link,
+    password_reset_link: link,
+    confirmation_link: link,
+    action_link: link,
+    link,
+    url: link,
+    token,
+    reset_token: token,
+    expires: `${minutes} minutes`,
+    time: new Date().toLocaleString(),
+    message,
+  };
+}
+
+async function sendEmailJs(templateParams) {
+  const payload = {
+    service_id: EMAILJS_SERVICE_ID,
+    template_id: EMAILJS_RESET_TEMPLATE_ID,
+    user_id: EMAILJS_PUBLIC_KEY,
+    template_params: templateParams,
+  };
+  if (EMAILJS_PRIVATE_KEY) payload.accessToken = EMAILJS_PRIVATE_KEY;
+  try {
+    const res = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(EMAILJS_PRIVATE_KEY ? {} : { Origin: APP_ORIGIN }),
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(10000),
+    });
+    const text = await res.text().catch(() => '');
+    return { ok: res.ok, status: res.status, text };
+  } catch (err) {
+    return { ok: false, status: 0, text: (err && err.message) || 'network error' };
+  }
+}
+
+async function lookupUser(email) {
+  const res = await sb('/rest/v1/rpc/tempo_lookup_user_by_email', {
+    method: 'POST',
+    body: { p_email: email },
+  });
+  if (!res.ok) {
+    console.error('lookup user failed', res.status, JSON.stringify(res.data));
+    return null;
+  }
+  const row = Array.isArray(res.data) ? res.data[0] : res.data;
+  return row && row.id ? row : null;
+}
+
+async function activeResetRow(token, nowIso) {
+  if (!TOKEN_RE.test(String(token || ''))) return null;
+  const hash = await sha256Hex(token);
+  const res = await sb(`/rest/v1/password_reset_tokens?select=id,user_id,email,expires_at&token_hash=eq.${hash}&used_at=is.null&revoked_at=is.null&expires_at=gt.${encodeURIComponent(nowIso)}&limit=1`);
+  if (!res.ok) {
+    console.error('reset lookup failed', res.status, JSON.stringify(res.data));
+    return null;
+  }
+  return Array.isArray(res.data) ? res.data[0] || null : null;
+}
+
+async function requestPasswordReset(req, body) {
+  const email = String(body?.email || '').trim().toLowerCase();
+  if (!email || email.length > 254 || !EMAIL_RE.test(email)) {
+    return fail('Enter a valid email address.', 400);
+  }
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const windowStart = encodeURIComponent(new Date(now - RESET_RATE_WINDOW_MS).toISOString());
+  const ipHash = await clientIpHash(req).catch(() => '');
+
+  if (ipHash) {
+    const ipRows = await sb(`/rest/v1/password_reset_tokens?select=id&ip_hash=eq.${ipHash}&created_at=gt.${windowStart}&limit=${RESET_MAX_PER_IP + 1}`);
+    if (ipRows.ok && Array.isArray(ipRows.data) && ipRows.data.length > RESET_MAX_PER_IP) {
+      return fail('Too many requests. Wait a few minutes and try again.', 429);
+    }
+  }
+
+  deleteRows(`/rest/v1/password_reset_tokens?created_at=lt.${encodeURIComponent(new Date(now - 2 * 24 * 60 * 60 * 1000).toISOString())}`);
+
+  const token = newResetToken();
+  const tokenHash = await sha256Hex(token);
+  const user = await lookupUser(email);
+  if (!user) {
+    // Small delay keeps the answer time similar for missing and existing accounts.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    return json({ ok: true });
+  }
+
+  const emailRows = await sb(`/rest/v1/password_reset_tokens?select=id&user_id=eq.${encodeURIComponent(user.id)}&created_at=gt.${windowStart}&limit=${RESET_MAX_PER_EMAIL + 1}`);
+  if (emailRows.ok && Array.isArray(emailRows.data) && emailRows.data.length >= RESET_MAX_PER_EMAIL) {
+    return json({ ok: true });
+  }
+
+  await sb(`/rest/v1/password_reset_tokens?user_id=eq.${encodeURIComponent(user.id)}&used_at=is.null&revoked_at=is.null`, {
+    method: 'PATCH',
+    body: { revoked_at: nowIso },
+  });
+
+  const inserted = await sb('/rest/v1/password_reset_tokens', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: {
+      user_id: user.id,
+      email,
+      token_hash: tokenHash,
+      expires_at: new Date(now + RESET_TTL_MS).toISOString(),
+      ip_hash: ipHash || null,
+      created_at: nowIso,
+    },
+  });
+  if (!inserted.ok) {
+    console.error('reset token insert failed', inserted.status, JSON.stringify(inserted.data));
+    return json({ ok: true });
+  }
+  const row = Array.isArray(inserted.data) ? inserted.data[0] : inserted.data;
+
+  const sent = await sendEmailJs(resetEmailParams({ email: user.email || email, name: user.display_name, token }));
+  if (!sent.ok) {
+    console.error('EmailJS reset send failed', sent.status, String(sent.text || '').slice(0, 300));
+    if (row && row.id) {
+      await sb(`/rest/v1/password_reset_tokens?id=eq.${encodeURIComponent(row.id)}`, {
+        method: 'PATCH',
+        body: { revoked_at: new Date().toISOString() },
+      });
+    }
+  }
+  return json({ ok: true });
+}
+
+async function validatePasswordReset(body) {
+  const token = String(body?.token || '').trim();
+  if (!TOKEN_RE.test(token)) return fail('This reset link is not valid or has expired. Request a new one.', 400);
+  const row = await activeResetRow(token, new Date().toISOString());
+  if (!row) return fail('This reset link is not valid or has expired. Request a new one.', 400);
+  return json({ ok: true, email: row.email });
+}
+
+async function confirmPasswordReset(body) {
+  const password = typeof body?.password === 'string' ? body.password : '';
+  const problem = passwordProblem(password);
+  if (problem) return fail(problem, 400);
+  const token = String(body?.token || '').trim();
+  if (!TOKEN_RE.test(token)) return fail('This reset link is not valid or has expired. Request a new one.', 400);
+
+  const nowIso = new Date().toISOString();
+  const tokenHash = await sha256Hex(token);
+  const claim = await sb(`/rest/v1/password_reset_tokens?token_hash=eq.${tokenHash}&used_at=is.null&revoked_at=is.null&expires_at=gt.${encodeURIComponent(nowIso)}`, {
+    method: 'PATCH',
+    prefer: 'return=representation',
+    body: { used_at: nowIso },
+  });
+  const row = claim.ok && Array.isArray(claim.data) ? claim.data[0] : null;
+  if (!row) {
+    if (!claim.ok) console.error('reset claim failed', claim.status, JSON.stringify(claim.data));
+    return fail('This reset link is not valid or has expired. Request a new one.', 400);
+  }
+
+  let updated;
+  try {
+    updated = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(row.user_id)}`, {
+      method: 'PUT',
+      headers: {
+        apikey: SERVICE_KEY,
+        Authorization: `Bearer ${SERVICE_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ password }),
+    });
+  } catch (err) {
+    console.error('password update network error', err?.message || err);
+    await sb(`/rest/v1/password_reset_tokens?id=eq.${encodeURIComponent(row.id)}`, { method: 'PATCH', body: { used_at: null } });
+    return fail('Could not change the password. Try again.', 500);
+  }
+  if (!updated.ok) {
+    const detail = await updated.text().catch(() => '');
+    console.error('password update failed', updated.status, detail.slice(0, 300));
+    await sb(`/rest/v1/password_reset_tokens?id=eq.${encodeURIComponent(row.id)}`, { method: 'PATCH', body: { used_at: null } });
+    return fail('Could not change the password. Try again.', 500);
+  }
+
+  // End other sessions and use up any other reset links for this account.
+  try {
+    const revoked = await sb('/rest/v1/rpc/tempo_revoke_user_sessions', {
+      method: 'POST',
+      body: { p_user_id: row.user_id },
+    });
+    if (!revoked.ok) console.error('session revoke failed', revoked.status, JSON.stringify(revoked.data));
+  } catch (err) {
+    console.error('session revoke failed', err?.message || err);
+  }
+  await sb(`/rest/v1/password_reset_tokens?user_id=eq.${encodeURIComponent(row.user_id)}&used_at=is.null`, {
+    method: 'PATCH',
+    body: { revoked_at: new Date().toISOString() },
+  });
+  return json({ ok: true });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   if (req.method !== 'POST') return fail('Method not allowed.', 405);
@@ -95,12 +370,22 @@ Deno.serve(async (req) => {
       const twoFactor = await setTwoFactor(user.id, body.enabled);
       return json({ ok: true, two_factor_enabled: twoFactor });
     }
+    if (action === 'password-reset-request') {
+      return await requestPasswordReset(req, body);
+    }
+    if (action === 'password-reset-validate') {
+      return await validatePasswordReset(body);
+    }
+    if (action === 'password-reset-confirm') {
+      return await confirmPasswordReset(body);
+    }
     if (action === 'delete-account') {
       const user = await requireUser(req);
       if (!user) return fail('Log in again to delete your account.', 401);
       const id = encodeURIComponent(user.id);
       await deleteRows(`/rest/v1/login_challenges?user_id=eq.${id}`);
       await deleteRows(`/rest/v1/password_reset_codes?user_id=eq.${id}`);
+      await deleteRows(`/rest/v1/password_reset_tokens?user_id=eq.${id}`);
       await deleteRows(`/rest/v1/user_security?user_id=eq.${id}`);
       const deleted = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${id}`, {
         method: 'DELETE',

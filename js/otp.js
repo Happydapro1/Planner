@@ -7,7 +7,7 @@ export const EMAILJS_PUBLIC_KEY = 'jk-3NquOuq_r51-W4';
 export const OTP_LENGTH = 6;
 export const OTP_TTL_MIN = 10;
 const OTP_TTL_MS = OTP_TTL_MIN * 60 * 1000;
-const RESEND_MS = 60 * 1000;
+const RESEND_MS = 30 * 1000;
 const MAX_ATTEMPTS = 5;
 
 let challenge = null;
@@ -120,7 +120,7 @@ export function verifyOtpChallenge(input) {
   return true;
 }
 
-/** Send a new code for the waiting login. Waits 60 seconds between sends. */
+/** Send a new code for the waiting login. Waits 30 seconds between sends. */
 export async function resendOtpChallenge() {
   if (!challenge) throw new Error('Code has expired. Log in again.');
   if (Date.now() < challenge.resendAt) {

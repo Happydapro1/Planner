@@ -104,23 +104,33 @@ function resetLink(email, token) {
 }
 async function sendMail({ to, subject, text, html, category = 'Tempo account' }) {
   if (!MAILTRAP_TOKEN) throw new Error('MAILTRAP_API_TOKEN is not set');
-  const res = await fetch(MAILTRAP_SEND_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${MAILTRAP_TOKEN}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      from: { email: MAILTRAP_FROM_EMAIL, name: MAILTRAP_FROM_NAME },
-      to: [{ email: to }],
-      subject,
-      text,
-      html,
-      category,
-      custom_variables: { app: 'tempo' },
-    }),
-  });
-  const data = await res.json().catch(() => ({}));
+  let res = null;
+  let data = {};
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    res = await fetch(MAILTRAP_SEND_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${MAILTRAP_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: { email: MAILTRAP_FROM_EMAIL, name: MAILTRAP_FROM_NAME },
+        to: [{ email: to }],
+        subject,
+        text,
+        html,
+        category,
+        custom_variables: { app: 'tempo' },
+      }),
+    });
+    data = await res.json().catch(() => ({}));
+    if (res.ok) break;
+    if (res.status === 429 && attempt < 2) {
+      await new Promise((resolve) => setTimeout(resolve, 1200 * (attempt + 1)));
+      continue;
+    }
+    break;
+  }
   if (!res.ok) {
     const reason = Array.isArray(data.errors)
       ? data.errors.join('; ')

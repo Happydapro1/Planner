@@ -6,7 +6,8 @@ import { importIcsFile } from '../ics.js?v=3';
 import { getLocalBackups, restoreBackup } from '../backup.js?v=2';
 import {
   getSession, updateDisplayName, normalizeDisplayName, displayNameError, signOut, deleteAccount,
-} from '../auth.js?v=7';
+  getTwoFactorStatus, setTwoFactorEnabled,
+} from '../auth.js?v=8';
 import {
   dateKey, parseKey, timeInputValue, parseTimeValue, downloadFile, readFileText,
   esc, pad2, addDays, DAY_NAMES, formatLongDate,
@@ -24,6 +25,28 @@ const REMINDER_OPTIONS = [
 ];
 
 let nameUnlocked = false;
+let twoFactor = { userId: undefined, enabled: false, loaded: false, busy: false, error: false };
+
+function twoFactorHintText(on) {
+  return on
+    ? 'On · We email a 6-digit code when you log in with your password'
+    : 'Off · Email a 6-digit code when you log in with your password';
+}
+
+function paintTwoFactor(root) {
+  const scope = root && root.isConnected ? root : document;
+  const toggle = scope.querySelector('[data-toggle-2fa]');
+  if (!toggle) return;
+  const hint = scope.querySelector('[data-two-factor-hint]');
+  toggle.classList.toggle('is-on', twoFactor.enabled);
+  toggle.setAttribute('aria-checked', String(twoFactor.enabled));
+  toggle.disabled = !twoFactor.loaded || twoFactor.busy;
+  if (hint) {
+    hint.textContent = twoFactor.error
+      ? 'Could not load 2FA status. Reopen Settings to try again.'
+      : (twoFactor.loaded ? twoFactorHintText(twoFactor.enabled) : 'Loading…');
+  }
+}
 
 function icsEscape(value) {
   return String(value || '')
@@ -113,6 +136,25 @@ export function renderSettings(root, state) {
   }).join('');
   const accountName = session && session.user ? String(session.user.display_name || '') : '';
   const nameLocked = !!session && !nameUnlocked;
+  const securityUid = session && session.user ? String(session.user.id) : '';
+  if (twoFactor.userId !== securityUid) {
+    twoFactor = { userId: securityUid, enabled: false, loaded: false, busy: false, error: false };
+  }
+  const securityCard = `
+    <div class="card settings-card">
+      <div class="card-head"><h2>${icon('lock')} Security</h2></div>
+      ${session
+        ? `<div class="setting-row">
+            <div class="setting-text">
+              <strong>Two-factor authentication</strong>
+              <small data-two-factor-hint>${twoFactor.error ? 'Could not load 2FA status. Reopen Settings to try again.' : (twoFactor.loaded ? twoFactorHintText(twoFactor.enabled) : 'Loading…')}</small>
+            </div>
+            <button type="button" class="switch ${twoFactor.enabled ? 'is-on' : ''}" role="switch" aria-checked="${twoFactor.enabled}" aria-label="Two-factor authentication" data-toggle-2fa ${twoFactor.loaded && !twoFactor.busy ? '' : 'disabled'}>
+              <span class="switch-knob"></span>
+            </button>
+          </div>`
+        : '<p class="settings-note">Sign in to turn on two-factor authentication. When it is on, Tempo emails you a 6-digit code when you log in with your password.</p>'}
+    </div>`;
 
   const html = `
     <section class="page page-settings">
@@ -168,6 +210,8 @@ export function renderSettings(root, state) {
             </select>
           </div>
         </div>
+
+        ${securityCard}
 
         <div class="card settings-card">
           <div class="card-head"><h2>${icon('calendar')} Planner</h2></div>
@@ -457,6 +501,47 @@ function mount(root) {
       commitAccountName();
     }
   });
+
+  const toggle2fa = root.querySelector('[data-toggle-2fa]');
+  if (toggle2fa) {
+    if (!twoFactor.loaded && !twoFactor.busy && !twoFactor.error) {
+      const uid = twoFactor.userId;
+      twoFactor.busy = true;
+      getTwoFactorStatus().then((enabled) => {
+        if (twoFactor.userId !== uid) return;
+        twoFactor.enabled = enabled;
+        twoFactor.loaded = true;
+        twoFactor.error = false;
+        twoFactor.busy = false;
+        paintTwoFactor(root);
+      }).catch(() => {
+        if (twoFactor.userId !== uid) return;
+        twoFactor.error = true;
+        twoFactor.busy = false;
+        paintTwoFactor(root);
+      });
+    }
+    toggle2fa.addEventListener('click', async () => {
+      if (!twoFactor.loaded || twoFactor.busy) return;
+      const next = !twoFactor.enabled;
+      twoFactor.busy = true;
+      paintTwoFactor(root);
+      try {
+        const saved = await setTwoFactorEnabled(next);
+        twoFactor.enabled = saved;
+        paintTwoFactor(root);
+        toast(saved
+          ? 'Two-factor authentication is on. You will get a 6-digit code by email when you log in with your password.'
+          : 'Two-factor authentication is off.', { type: 'success', duration: 5000 });
+      } catch (err) {
+        paintTwoFactor(root);
+        toast((err && err.message) || 'Could not update two-factor authentication. Try again.', { type: 'warn' });
+      } finally {
+        twoFactor.busy = false;
+        paintTwoFactor(root);
+      }
+    });
+  }
 
   root.querySelectorAll('[data-toggle]').forEach((btn) => {
     btn.addEventListener('click', async () => {

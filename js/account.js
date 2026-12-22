@@ -323,9 +323,10 @@ function openRecoveryModal(recovery) {
     setButtonBusy(btn, true, 'Changing password…');
     try {
       await confirmPasswordReset(email, token, password);
+      await signOut();
       modal.close();
       toast('Password changed. Log in with your new password.', { type: 'success', duration: 5000 });
-      openAuthModal('login', email);
+      openAuthModal('login', email, 'Password changed. Log in again with your new password.');
     } catch (err) {
       showFormError(form, { field: '', message: (err && err.message) || 'Could not change the password. Try again.' });
       setButtonBusy(btn, false);
@@ -353,7 +354,8 @@ function openLoginCodeModal(pending) {
       <div class="forgot-links">
         <button type="button" class="link-btn" data-login-resend>Resend code</button>
         <button type="button" class="link-btn" data-login-back>Back to login</button>
-      </div>`,
+      </div>
+      <p class="form-row-note login-code-note">If you did not get the code email, check your spam folder. You can also press Resend code.</p>`,
     onClose: () => cancelPendingLogin(),
   });
   const el = modal.el;
@@ -410,10 +412,10 @@ function openLoginCodeModal(pending) {
   });
 }
 
-function openAuthModal(initialTab = 'login', prefillEmail = '') {
+function openAuthModal(initialTab = 'login', prefillEmail = '', notice = '') {
   const modal = openModal({
     title: 'Welcome to Tempo',
-    subtitle: 'Log in or create an account to sync your planner across devices',
+    subtitle: notice || 'Log in or create an account to sync your planner across devices',
     size: 'md',
     className: 'modal-auth',
     body: authMarkup(),
@@ -692,12 +694,13 @@ export function initAccount() {
   onAuthChange(renderAccountButton);
   onSyncChange(renderAccountButton);
   renderAccountButton();
-  initAuth().then((result) => {
+  initAuth().then(async (result) => {
     if (result && result.error) {
       toast(result.error.message, { type: 'warn', duration: 6000 });
     } else if (result && result.session) {
       toast(`Signed in as ${result.session.user.display_name}`, { type: 'success' });
     } else if (result && result.recovery) {
+      await signOut();
       openRecoveryModal(result.recovery);
     }
     renderAccountButton();

@@ -7,7 +7,7 @@ import { getLocalBackups, restoreBackup } from '../backup.js?v=2';
 import {
   getSession, updateDisplayName, normalizeDisplayName, displayNameError, signOut, deleteAccount,
   getTwoFactorStatus, setTwoFactorEnabled,
-} from '../auth.js?v=8';
+} from '../auth.js?v=9';
 import {
   dateKey, parseKey, timeInputValue, parseTimeValue, downloadFile, readFileText,
   esc, pad2, addDays, DAY_NAMES, formatLongDate,

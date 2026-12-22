@@ -4,8 +4,8 @@ import {
   getSession, onAuthChange, initAuth, signUp, signIn, signOut, signInWithGoogle,
   redirectToApp, requestPasswordReset, confirmPasswordReset, passwordError,
   verifyLoginCode, resendLoginCode, cancelPendingLogin,
-} from './auth.js?v=8';
-import { getSyncInfoState, onSyncChange, syncNow, waitForInitialSync } from './sync.js?v=8';
+} from './auth.js?v=9';
+import { getSyncInfoState, onSyncChange, syncNow, waitForInitialSync } from './sync.js?v=9';
 import { openModal, toast, confirmDialog } from './ui.js';
 import { esc } from './util.js';
 
@@ -23,7 +23,7 @@ const POLICIES = {
   privacy: {
     title: 'Privacy Policy',
     body: `<p>Your planner data is saved in this browser. If you create an account, your email, display name and planner data are stored in Supabase so you can sync across devices. You can delete your account and cloud data from Settings > Danger zone.</p>
-      <p>Your password is handled by Supabase Auth. Tempo does not see or store your password in readable form. Password reset links and password change alerts are sent by email through Supabase. When two-factor authentication is on, your 6-digit login code is sent with EmailJS. You can turn two-factor authentication on or off in Settings.</p>
+      <p>Your password is handled by Supabase Auth. Tempo does not see or store your password in readable form. Password reset links are sent by email through EmailJS. Password change alerts are sent by Supabase. When two-factor authentication is on, your 6-digit login code is sent with EmailJS. You can turn two-factor authentication on or off in Settings.</p>
       <p>Tempo uses Google Analytics to count visits and see how pages are used. Google Analytics sets cookies and collects usage data. It does not collect your planner data, notes or tasks.</p>
       <p>Your data is only visible to your own account. We do not sell your data or use it for ads.</p>`,
   },
@@ -272,9 +272,9 @@ function openForgotPasswordModal(prefillEmail = '') {
   });
 }
 
-function openRecoveryModal(recovery) {
-  const email = (recovery && recovery.user && recovery.user.email) || '';
-  const token = (recovery && recovery.access_token) || '';
+function openRecoveryModal(reset) {
+  const email = (reset && reset.email) || '';
+  const token = (reset && reset.token) || '';
   if (!token) return;
   const modal = openModal({
     title: 'Choose a new password',
@@ -694,17 +694,25 @@ export function initAccount() {
   onAuthChange(renderAccountButton);
   onSyncChange(renderAccountButton);
   renderAccountButton();
-  initAuth().then(async (result) => {
+  const finishAuthInit = async (result) => {
     if (result && result.error) {
       toast(result.error.message, { type: 'warn', duration: 6000 });
     } else if (result && result.session) {
       toast(`Signed in as ${result.session.user.display_name}`, { type: 'success' });
-    } else if (result && result.recovery) {
+    } else if (result && result.resetToken) {
       await signOut();
-      openRecoveryModal(result.recovery);
+      openRecoveryModal(result.resetToken);
     }
     renderAccountButton();
-  }).catch((err) => {
+  };
+  initAuth().then(finishAuthInit).catch((err) => {
     console.error('Auth init failed', err);
+  });
+  // A reset link opened in the same tab only changes the hash, so watch for it.
+  window.addEventListener('hashchange', () => {
+    if (!/[#&]reset_token=/.test(window.location.hash)) return;
+    initAuth().then(finishAuthInit).catch((err) => {
+      console.error('Auth init failed', err);
+    });
   });
 }

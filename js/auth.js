@@ -90,6 +90,15 @@ function mapServerError(message, status) {
   if (m.includes('unable to validate email') || m.includes('invalid email')) {
     return 'Enter a valid email address.';
   }
+  if (m.includes('link is invalid') || m.includes('link has expired') || m.includes('expired link')) {
+    return 'This reset link is not valid or has expired. Request a new one.';
+  }
+  if (m.includes('token has expired') || m.includes('invalid token') || m.includes('invalid otp') || m.includes('otp expired')) {
+    return 'Code is not correct or has expired.';
+  }
+  if (m.includes('email rate limit') || (status === 429 && m.includes('email'))) {
+    return 'Too many email requests. Wait a while and try again.';
+  }
   if (status === 429 || m.includes('rate limit') || m.includes('too many')) {
     return 'Too many tries. Wait a moment and try again.';
   }
@@ -339,7 +348,7 @@ export async function signOut() {
   emit('signout');
 }
 
-/* Password reset and account deletion use the tempo-account Edge Function. */
+/* Password reset uses Supabase Auth email codes. Account deletion uses the tempo-account Edge Function. */
 
 async function accountFunction(payload, { token } = {}) {
   let res;
@@ -377,28 +386,23 @@ async function accountFunction(payload, { token } = {}) {
 export async function requestPasswordReset(email) {
   const clean = String(email ?? '').trim().toLowerCase();
   if (!clean || clean.length > 254 || !EMAIL_RE.test(clean)) throw new Error('Enter a valid email address.');
-  return accountFunction({ action: 'reset-request', email: clean });
-}
-
-export async function verifyPasswordResetCode(email, code) {
-  const clean = String(email ?? '').trim().toLowerCase();
-  const value = String(code ?? '').trim();
-  if (!/^\d{6}$/.test(value)) throw new Error('Enter the 6-digit code from the email.');
-  const data = await accountFunction({ action: 'reset-verify', email: clean, code: value });
-  if (!data.reset_token) throw new Error('Could not check the code. Try again.');
-  return data;
+  const query = new URLSearchParams({ redirect_to: APP_URL }).toString();
+  await api(`/auth/v1/recover?${query}`, { method: 'POST', body: { email: clean } });
+  return { ok: true };
 }
 
 export async function confirmPasswordReset(email, resetToken, password) {
-  const clean = String(email ?? '').trim().toLowerCase();
   const problem = passwordError(password);
   if (problem) throw new Error(problem);
-  return accountFunction({
-    action: 'reset-confirm',
-    email: clean,
-    reset_token: String(resetToken || ''),
-    password: String(password),
-  });
+  const token = String(resetToken || '');
+  if (!token) throw new Error('This reset link is not valid. Request a new one.');
+  await api('/auth/v1/user', { method: 'PUT', token, body: { password: String(password) } });
+  try {
+    await api('/auth/v1/logout', { method: 'POST', token });
+  } catch {
+    /* password is already changed */
+  }
+  return { ok: true };
 }
 
 export async function deleteAccount() {
@@ -487,8 +491,23 @@ export async function initAuth() {
   }
   const code = url.searchParams.get('code');
   const hashAccess = hash.get('access_token');
+  const recoveryType = hash.get('type') === 'recovery' || url.searchParams.get('type') === 'recovery';
   if (!code && !hashAccess) return null;
   try {
+    if (recoveryType && hashAccess) {
+      const userRaw = await api('/auth/v1/user', { token: hashAccess });
+      const recovery = sessionFrom({
+        access_token: hashAccess,
+        refresh_token: hash.get('refresh_token') || '',
+        expires_at: Number(hash.get('expires_at'))
+          || (Math.floor(Date.now() / 1000) + (Number(hash.get('expires_in')) || 3600)),
+        user: userRaw,
+      });
+      if (!recovery) throw new Error('Could not open the reset link. Request a new one.');
+      saveSession(null);
+      cleanAuthUrl();
+      return { recovery };
+    }
     if (code) {
       let stored = null;
       try {

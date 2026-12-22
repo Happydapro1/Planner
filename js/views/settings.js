@@ -6,7 +6,7 @@ import { importIcsFile } from '../ics.js?v=3';
 import { getLocalBackups, restoreBackup } from '../backup.js?v=2';
 import {
   getSession, updateDisplayName, normalizeDisplayName, displayNameError, signOut, deleteAccount,
-} from '../auth.js?v=4';
+} from '../auth.js?v=5';
 import {
   dateKey, parseKey, timeInputValue, parseTimeValue, downloadFile, readFileText,
   esc, pad2, addDays, DAY_NAMES, formatLongDate,

@@ -8,14 +8,14 @@ import { renderNotes } from './views/notes.js?v=13';
 import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=3';
 import { renderMusic, toggleMusicPlayback } from './views/music.js?v=8';
 import { renderStats } from './views/stats.js?v=3';
-import { renderSettings } from './views/settings.js?v=14';
-import { openPalette, openShortcuts } from './palette.js?v=8';
+import { renderSettings } from './views/settings.js?v=15';
+import { openPalette, openShortcuts } from './palette.js?v=9';
 import { openEventModal } from './event-modal.js?v=13';
 import { openTaskModal } from './task-modal.js?v=3';
-import { initAccount } from './account.js?v=14';
-import { initSync } from './sync.js?v=9';
+import { initAccount } from './account.js?v=15';
+import { initSync, syncNow } from './sync.js?v=10';
 import { initBackup } from './backup.js?v=2';
-import { getSession, onAuthChange } from './auth.js?v=9';
+import { getSession, onAuthChange } from './auth.js?v=10';
 import {
   dateKey, parseKey, addDays, startOfWeek, weekDates, durationLabel, clamp,
   snapMinutes, greeting, DAY_SHORT, timeLabel, formatLongDate, esc,
@@ -34,6 +34,7 @@ const NAV = [
   { id: 'stats', label: 'Insights', icon: 'chart' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
+const TAB_VIEWS = ['week', 'tasks', 'notes', 'focus', 'music', 'stats', 'settings'];
 
 let lastView = null;
 
@@ -326,6 +327,15 @@ document.addEventListener('keydown', (e) => {
     openPalette();
     return;
   }
+  if (meta && e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    if (!getSession()) {
+      toast('Sign in to sync your planner', { type: 'info' });
+      return;
+    }
+    syncNow().catch(() => {});
+    return;
+  }
   if (meta && e.key.toLowerCase() === 'z' && !typing) {
     e.preventDefault();
     if (e.shiftKey) {
@@ -348,9 +358,15 @@ document.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (e.key === '?') {
+  if (!meta && !e.altKey && /^[1-7]$/.test(e.key)) {
+    e.preventDefault();
+    store.setUi({ view: TAB_VIEWS[Number(e.key) - 1] });
+    closeSidebar();
+  } else if (e.key === '?') {
     e.preventDefault();
     openShortcuts();
+  } else if (!meta && !e.altKey && (e.key === 'd' || e.key === 'D')) {
+    toggleTheme();
   } else if (e.key === 'n' || e.key === 'N') {
     if (e.shiftKey) openTaskModal({});
     else newEventNow();

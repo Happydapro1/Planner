@@ -208,11 +208,14 @@ function searchRecords(query) {
 export function openShortcuts() {
   const rows = [
     ['⌘ K', 'Command palette'],
+    ['1…7', 'Switch tabs: Planner, Tasks, Notes, Focus, Music, Insights, Settings'],
     ['N', 'New event'],
     ['⇧ N', 'New task'],
     ['T', 'Jump to today'],
+    ['D', 'Toggle dark / light theme'],
     ['← / →', 'Previous / next week'],
     ['Space', 'Play / pause music in the Music tab'],
+    ['⌘ S', 'Sync now when signed in'],
     ['⌘ Z', 'Undo'],
     ['⇧ ⌘ Z', 'Redo'],
     ['?', 'This help'],
@@ -316,6 +319,9 @@ export function openPalette() {
 
   const onKey = (e) => {
     if (e.key === 'Escape') {
+      e.preventDefault();
+      close();
+    } else if (e.key === 'Escape') {
       e.preventDefault();
       close();
     } else if (e.key === 'ArrowDown') {

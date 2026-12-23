@@ -781,6 +781,8 @@ function onDragEnd(e) {
       else if (ev.overrides) delete ev.overrides[occurrenceKey];
       return;
     }
+    ev.start = target.start;
+    ev.end = target.end;
     if (recurring) {
       ev.date = null;
       if (ev.overrides && ev.overrides[occurrenceKey]) {

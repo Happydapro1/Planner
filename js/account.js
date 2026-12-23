@@ -150,11 +150,11 @@ function authMarkup() {
           <input class="input" type="password" name="confirm" maxlength="128" placeholder="Type the password again" autocomplete="new-password" required>
         </label>
         <div class="auth-check">
-          <input type="checkbox" id="signup-terms" name="terms">
-          <span><label for="signup-terms">I agree to the Terms of Service.</label> <button type="button" class="link-btn" data-policy="terms">Read</button></span>
+          <input type="checkbox" id="signup-terms" name="terms" required aria-required="true">
+          <span><label for="signup-terms">I accept the Terms of Service.</label> <button type="button" class="link-btn" data-policy="terms">Read</button></span>
         </div>
         <div class="auth-check">
-          <input type="checkbox" id="signup-privacy" name="privacy">
+          <input type="checkbox" id="signup-privacy" name="privacy" required aria-required="true">
           <span><label for="signup-privacy">I have read the Privacy Policy and agree to store my planner data in the cloud for sync.</label> <button type="button" class="link-btn" data-policy="privacy">Read</button></span>
         </div>
         <p class="form-error" data-form-error hidden></p>
@@ -334,7 +334,7 @@ function openRecoveryModal(reset) {
   });
 }
 
-function openLoginCodeModal(pending) {
+function openLoginCodeModal(pending, options = {}) {
   const email = cleanText(pending && pending.email).toLowerCase();
   const modal = openModal({
     title: 'Enter your login code',
@@ -401,7 +401,8 @@ function openLoginCodeModal(pending) {
       modal.close();
       toast(`Welcome back, ${session.user.display_name}`, { type: 'success' });
       await waitForInitialSync();
-      redirectToApp();
+      if (typeof options.onSuccess === 'function') await options.onSuccess(session);
+      else redirectToApp();
     } catch (err) {
       showFormError(form, { field: '', message: (err && err.message) || 'Code is not correct or has expired.' });
       setButtonBusy(btn, false);
@@ -431,7 +432,7 @@ function openLoginCodeModal(pending) {
   });
 }
 
-function openAuthModal(initialTab = 'login', prefillEmail = '', notice = '') {
+export function openAuthModal(initialTab = 'login', prefillEmail = '', notice = '', options = {}) {
   const modal = openModal({
     title: 'Welcome to Tempo',
     subtitle: notice || 'Log in or create an account to sync your planner across devices',
@@ -465,6 +466,18 @@ function openAuthModal(initialTab = 'login', prefillEmail = '', notice = '') {
   const signupForm = el.querySelector('#signup-form');
   const loginBtn = loginForm.querySelector('button[type="submit"]');
   const signupBtn = signupForm.querySelector('button[type="submit"]');
+  const termBox = signupForm.elements.terms;
+  const privacyBox = signupForm.elements.privacy;
+  const googleSignupBtn = el.querySelector('[data-pane="signup"] [data-google]');
+  const signupConsentOk = () => !!(termBox && termBox.checked && privacyBox && privacyBox.checked);
+  const syncSignupConsent = () => {
+    const blocked = !signupConsentOk();
+    if (signupBtn) signupBtn.disabled = blocked || !!signupBtn.dataset.label;
+    if (googleSignupBtn) googleSignupBtn.disabled = blocked || !!googleSignupBtn.dataset.label;
+  };
+  termBox?.addEventListener('change', syncSignupConsent);
+  privacyBox?.addEventListener('change', syncSignupConsent);
+  syncSignupConsent();
   if (prefillEmail) loginForm.elements.email.value = prefillEmail;
 
   el.querySelector('[data-forgot]')?.addEventListener('click', () => {
@@ -503,14 +516,15 @@ function openAuthModal(initialTab = 'login', prefillEmail = '', notice = '') {
       if (result && result.requires2FA) {
         setButtonBusy(loginBtn, false);
         modal.close();
-        openLoginCodeModal({ email: result.email });
+        openLoginCodeModal({ email: result.email }, options);
         return;
       }
       const session = result.session;
       modal.close();
       toast(`Welcome back, ${session.user.display_name}`, { type: 'success' });
       await waitForInitialSync();
-      redirectToApp();
+      if (typeof options.onSuccess === 'function') await options.onSuccess(session);
+      else redirectToApp();
     } catch (err) {
       showFormError(loginForm, { field: '', message: (err && err.message) || 'Could not log in. Try again.' });
       setButtonBusy(loginBtn, false);
@@ -532,6 +546,7 @@ function openAuthModal(initialTab = 'login', prefillEmail = '', notice = '') {
     });
     if (check.error) {
       showFormError(signupForm, check.error);
+      syncSignupConsent();
       return;
     }
     setButtonBusy(signupBtn, true, 'Creating account…');
@@ -545,6 +560,7 @@ function openAuthModal(initialTab = 'login', prefillEmail = '', notice = '') {
       });
       if (result.needsConfirmation) {
         setButtonBusy(signupBtn, false);
+        syncSignupConsent();
         if (successBox) {
           successBox.hidden = false;
           successBox.textContent = 'Account created. Check your email to confirm it, then log in.';
@@ -554,22 +570,36 @@ function openAuthModal(initialTab = 'login', prefillEmail = '', notice = '') {
       modal.close();
       toast(`Welcome, ${result.session.user.display_name}`, { type: 'success' });
       await waitForInitialSync();
-      redirectToApp();
+      if (typeof options.onSuccess === 'function') await options.onSuccess(result.session);
+      else redirectToApp();
     } catch (err) {
       showFormError(signupForm, { field: '', message: (err && err.message) || 'Could not create the account. Try again.' });
       setButtonBusy(signupBtn, false);
+      syncSignupConsent();
     }
   });
 
   el.querySelectorAll('[data-google]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const form = btn.closest('[data-pane]')?.querySelector('form');
+      const pane = btn.closest('[data-pane]');
+      const form = pane?.querySelector('form');
       showFormError(form, null);
+      if (pane && pane.dataset.pane === 'signup') {
+        if (!termBox?.checked) {
+          showFormError(signupForm, { field: 'terms', message: 'You must agree to the Terms of Service.' });
+          return;
+        }
+        if (!privacyBox?.checked) {
+          showFormError(signupForm, { field: 'privacy', message: 'You must agree to the Privacy Policy to create an account.' });
+          return;
+        }
+      }
       setButtonBusy(btn, true, 'Opening Google…');
       try {
         await signInWithGoogle();
       } catch (err) {
         setButtonBusy(btn, false);
+        syncSignupConsent();
         const message = (err && err.message) || 'Could not start Google sign-in.';
         if (form) showFormError(form, { field: '', message });
         else toast(message, { type: 'warn' });
@@ -616,7 +646,7 @@ function syncLongLabel(info) {
 function avatarMarkup(user, extraClass = '') {
   const cls = extraClass ? `account-avatar ${extraClass}` : 'account-avatar';
   const url = String((user && user.avatar_url) || '').trim();
-  if (/^https?:\/\//i.test(url)) {
+  if (/^(https?:\/\/|data:image\/)/i.test(url)) {
     return `<span class="${cls}"><img src="${esc(url)}" alt="" referrerpolicy="no-referrer" loading="lazy"></span>`;
   }
   return `<span class="${cls}">${USER_ICON}</span>`;

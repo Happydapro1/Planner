@@ -5,7 +5,7 @@ import { icon, pageHead, toast, confirmDialog, beep, openModal } from '../ui.js'
 import { importIcsFile } from '../ics.js?v=3';
 import { getLocalBackups, restoreBackup } from '../backup.js?v=2';
 import {
-  getSession, updateDisplayName, normalizeDisplayName, displayNameError, signOut, deleteAccount,
+  getSession, updateDisplayName, updateAvatar, normalizeDisplayName, displayNameError, signOut, deleteAccount,
   getTwoFactorStatus, setTwoFactorEnabled,
 } from '../auth.js?v=10';
 import {
@@ -26,6 +26,48 @@ const REMINDER_OPTIONS = [
 
 let nameUnlocked = false;
 let twoFactor = { userId: undefined, enabled: false, loaded: false, busy: false, error: false };
+
+const USER_AVATAR_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0114 0"/></svg>`;
+
+function profileAvatarMarkup(url) {
+  const clean = String(url || '').trim();
+  if (/^(https?:\/\/|data:image\/)/i.test(clean)) {
+    return `<span class="account-avatar account-avatar-lg"><img src="${esc(clean)}" alt="" referrerpolicy="no-referrer"></span>`;
+  }
+  return `<span class="account-avatar account-avatar-lg">${USER_AVATAR_ICON}</span>`;
+}
+
+function fileToAvatarDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const size = 256;
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) throw new Error('Could not process that image.');
+          const min = Math.min(img.width, img.height);
+          const sx = (img.width - min) / 2;
+          const sy = (img.height - min) / 2;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, size, size);
+          ctx.drawImage(img, sx, sy, min, min, 0, 0, size, size);
+          resolve(canvas.toDataURL('image/jpeg', 0.84));
+        } catch (err) {
+          reject(err);
+        }
+      };
+      img.onerror = () => reject(new Error('Could not read that image.'));
+      img.src = String(reader.result || '');
+    };
+    reader.onerror = () => reject(new Error('Could not read that file.'));
+    reader.readAsDataURL(file);
+  });
+}
 
 function twoFactorHintText(on) {
   return on
@@ -135,6 +177,7 @@ export function renderSettings(root, state) {
     return `<option value="${esc(b.date)}">${esc(label)}</option>`;
   }).join('');
   const accountName = session && session.user ? String(session.user.display_name || '') : '';
+  const avatarUrl = session && session.user ? String(session.user.avatar_url || '') : '';
   const nameLocked = !!session && !nameUnlocked;
   const securityUid = session && session.user ? String(session.user.id) : '';
   if (twoFactor.userId !== securityUid) {
@@ -164,6 +207,19 @@ export function renderSettings(root, state) {
                 <span class="form-row-note">${nameLocked ? 'Locked to your Tempo account name. Press Change to edit it.' : 'This updates your account name and your greeting.'}</span>`
               : `<input class="input" id="settings-name" data-setting="name" value="${esc(s.name)}" placeholder="Used in your greeting" maxlength="40">`}
           </div>
+          ${session
+            ? `<div class="setting-row setting-row-col">
+                <div class="setting-text"><strong>Profile picture</strong><small>Shown on your account and booking page</small></div>
+                <div class="profile-photo-row">
+                  ${profileAvatarMarkup(avatarUrl)}
+                  <div class="inline-actions">
+                    <input type="file" accept="image/png,image/jpeg,image/webp" hidden data-avatar-input>
+                    <button type="button" class="btn btn-sm" data-avatar-upload>${icon('upload')} ${avatarUrl ? 'Change photo' : 'Upload photo'}</button>
+                    ${avatarUrl ? `<button type="button" class="btn btn-sm btn-ghost" data-avatar-remove>Remove</button>` : ''}
+                  </div>
+                </div>
+              </div>`
+            : '<div class="setting-row"><div class="setting-text"><strong>Profile picture</strong><small>Sign in to upload a profile picture</small></div></div>'}
           <div class="setting-row">
             <div class="setting-text"><strong>Start tab</strong><small>Tab shown when you open Tempo</small></div>
             <select class="select select-sm" data-setting="startView">
@@ -251,7 +307,7 @@ export function renderSettings(root, state) {
             </select>
           </div>
           <div class="setting-row">
-            <div class="setting-text"><strong>Default estimate</strong><small>Minutes for new tasks</small></div>
+            <div class="setting-text"><strong>Default task length</strong><small>Used when a task is placed on the calendar</small></div>
             <select class="select select-sm" data-setting="defaultTaskMins" data-type="int">
               ${[15, 30, 45, 60, 90, 120]
                 .map((m) => `<option value="${m}" ${Number(s.defaultTaskMins) === m ? 'selected' : ''}>${m} min</option>`)
@@ -458,6 +514,45 @@ function mount(root) {
       el.addEventListener('blur', commit);
     } else {
       el.addEventListener('change', commit);
+    }
+  });
+
+  const avatarInput = root.querySelector('[data-avatar-input]');
+  const avatarUploadBtn = root.querySelector('[data-avatar-upload]');
+  avatarUploadBtn?.addEventListener('click', () => avatarInput?.click());
+  avatarInput?.addEventListener('change', async () => {
+    const file = avatarInput.files?.[0];
+    if (!file) return;
+    if (avatarUploadBtn) avatarUploadBtn.disabled = true;
+    const oldLabel = avatarUploadBtn ? avatarUploadBtn.innerHTML : '';
+    if (avatarUploadBtn) avatarUploadBtn.textContent = 'Uploading…';
+    try {
+      if (!file.type.startsWith('image/')) throw new Error('Choose an image file.');
+      if (file.size > 8 * 1024 * 1024) throw new Error('Image must be 8 MB or smaller.');
+      const dataUrl = await fileToAvatarDataUrl(file);
+      await updateAvatar(dataUrl);
+      toast('Profile picture updated', { type: 'success' });
+      renderSettings(root, store.get());
+    } catch (err) {
+      toast((err && err.message) || 'Could not update the profile picture.', { type: 'warn' });
+      if (avatarUploadBtn) {
+        avatarUploadBtn.disabled = false;
+        avatarUploadBtn.innerHTML = oldLabel;
+      }
+    } finally {
+      avatarInput.value = '';
+    }
+  });
+  root.querySelector('[data-avatar-remove]')?.addEventListener('click', async () => {
+    const removeBtn = root.querySelector('[data-avatar-remove]');
+    if (removeBtn) removeBtn.disabled = true;
+    try {
+      await updateAvatar('');
+      toast('Profile picture removed', { type: 'success' });
+      renderSettings(root, store.get());
+    } catch (err) {
+      if (removeBtn) removeBtn.disabled = false;
+      toast((err && err.message) || 'Could not remove the profile picture.', { type: 'warn' });
     }
   });
 
@@ -830,7 +925,7 @@ function mount(root) {
           <p class="modal-text">This removes your Tempo account, synced planner data and cloud backups. Your planner on this device stays.</p>
           <form class="form" id="delete-account-form" novalidate>
             <label class="field">
-              <span class="field-label">Type Confirm to continue</span>
+              <span class="field-label">Type "Confirm" to continue</span>
               <input class="input" type="text" name="confirm" placeholder="Confirm" autocomplete="off" autocapitalize="words" spellcheck="false" data-delete-confirm>
             </label>
             <p class="form-error" data-form-error hidden></p>
@@ -859,7 +954,7 @@ function mount(root) {
         if (!matches()) {
           if (errBox) {
             errBox.hidden = false;
-            errBox.textContent = 'Type Confirm to delete your account.';
+            errBox.textContent = 'Type "Confirm" to delete your account.';
           }
           input.focus();
           return;

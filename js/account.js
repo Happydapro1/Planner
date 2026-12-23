@@ -4,8 +4,8 @@ import {
   getSession, onAuthChange, initAuth, signUp, signIn, signOut, signInWithGoogle,
   redirectToApp, requestPasswordReset, confirmPasswordReset, passwordError,
   verifyLoginCode, resendLoginCode, cancelPendingLogin,
-} from './auth.js?v=9';
-import { getSyncInfoState, onSyncChange, syncNow, waitForInitialSync } from './sync.js?v=9';
+} from './auth.js?v=10';
+import { getSyncInfoState, onSyncChange, syncNow, waitForInitialSync } from './sync.js?v=10';
 import { openModal, toast, confirmDialog } from './ui.js';
 import { esc } from './util.js';
 
@@ -23,7 +23,7 @@ const POLICIES = {
   privacy: {
     title: 'Privacy Policy',
     body: `<p>Your planner data is saved in this browser. If you create an account, your email, display name and planner data are stored in Supabase so you can sync across devices. You can delete your account and cloud data from Settings > Danger zone.</p>
-      <p>Your password is handled by Supabase Auth. Tempo does not see or store your password in readable form. Password reset links are sent by email through EmailJS. Password change alerts are sent by Supabase. When two-factor authentication is on, your 6-digit login code is sent with EmailJS. You can turn two-factor authentication on or off in Settings.</p>
+      <p>Your password is handled by Supabase Auth. Tempo does not see or store your password in readable form. Password reset links are sent by email through EmailJS. Password change alerts are sent by Supabase. When two-factor authentication is on, our server makes a 6-digit login code and sends it with EmailJS. The code is not shown in your browser. You can turn two-factor authentication on or off in Settings.</p>
       <p>Tempo uses Google Analytics to count visits and see how pages are used. Google Analytics sets cookies and collects usage data. It does not collect your planner data, notes or tasks.</p>
       <p>Your data is only visible to your own account. We do not sell your data or use it for ads.</p>`,
   },
@@ -355,7 +355,7 @@ function openLoginCodeModal(pending) {
         <button type="button" class="link-btn" data-login-resend>Resend code</button>
         <button type="button" class="link-btn" data-login-back>Back to login</button>
       </div>
-      <p class="form-row-note login-code-note">If you did not get the code email, check your spam folder. You can also press Resend code.</p>`,
+      <p class="form-row-note login-code-note">Our server checks the code. The code is not shown in this browser. If you did not get the email, check your spam folder, then press Resend code.</p>`,
     onClose: () => {
       clearInterval(resendTimer);
       cancelPendingLogin();

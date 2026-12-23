@@ -1,7 +1,7 @@
 /* Cloud sync for signed-in users: planner data, conflicts, and daily cloud backups. */
 
 import * as store from './store.js?v=3';
-import { getSession, onAuthChange, authFetch } from './auth.js?v=9';
+import { getSession, onAuthChange, authFetch } from './auth.js?v=10';
 import { openModal, toast } from './ui.js';
 import { dateKey, addDays } from './util.js';
 

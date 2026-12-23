@@ -8,8 +8,8 @@ import { renderNotes } from './views/notes.js?v=13';
 import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=3';
 import { renderMusic, toggleMusicPlayback } from './views/music.js?v=8';
 import { renderStats } from './views/stats.js?v=3';
-import { renderSettings } from './views/settings.js?v=15';
-import { openPalette, openShortcuts } from './palette.js?v=9';
+import { renderSettings } from './views/settings.js?v=16';
+import { openPalette, openShortcuts } from './palette.js?v=10';
 import { openEventModal } from './event-modal.js?v=13';
 import { openTaskModal } from './task-modal.js?v=3';
 import { initAccount } from './account.js?v=15';
@@ -230,6 +230,7 @@ function toggleTheme() {
   const current = document.documentElement.dataset.theme;
   store.mutate((st) => {
     st.settings.theme = current === 'light' ? 'dark' : 'light';
+    st.settings.themeChosen = true;
   }, { history: false });
 }
 

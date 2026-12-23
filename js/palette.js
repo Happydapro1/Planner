@@ -68,6 +68,7 @@ function commands() {
         : s.settings.theme;
       store.mutate((st) => {
         st.settings.theme = resolved === 'light' ? 'dark' : 'light';
+        st.settings.themeChosen = true;
       }, { history: false });
     } },
     { id: 'auto-schedule', icon: 'sparkles', label: 'Auto-schedule next task', hint: 'Drop the next unscheduled task into a free slot', run: () => {

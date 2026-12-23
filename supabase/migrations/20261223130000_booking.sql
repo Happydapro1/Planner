@@ -62,3 +62,10 @@ CREATE POLICY booking_availability_update_own ON public.booking_availability
 DROP POLICY IF EXISTS booking_reservations_select_participant ON public.booking_reservations;
 CREATE POLICY booking_reservations_select_participant ON public.booking_reservations
   FOR SELECT TO authenticated USING (auth.uid() = host_id OR auth.uid() = client_id);
+
+-- Table privileges are required in addition to RLS policies and service-role bypass.
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.booking_availability TO authenticated, service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.booking_reservations TO service_role;
+GRANT SELECT ON TABLE public.booking_reservations TO authenticated;
+GRANT SELECT ON TABLE public.planner_data TO service_role;
+GRANT SELECT ON TABLE public.profiles TO service_role;

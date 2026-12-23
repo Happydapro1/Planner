@@ -203,17 +203,20 @@ async function upsertProfile(active) {
   await api('/rest/v1/profiles?on_conflict=id', {
     method: 'POST',
     token: active.access_token,
-    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
     body: {
       id: active.user.id,
       email: active.user.email,
       display_name: active.user.display_name,
+      avatar_url: active.user.avatar_url || '',
       updated_at: new Date().toISOString(),
     },
   });
 }
 
 export async function signUp({ email, password, displayName, termsAccepted, privacyAccepted }) {
+  if (!termsAccepted) throw new Error('You must agree to the Terms of Service.');
+  if (!privacyAccepted) throw new Error('You must agree to the Privacy Policy to create an account.');
   const json = await api('/auth/v1/signup', {
     method: 'POST',
     body: {
@@ -323,6 +326,38 @@ export async function updateDisplayName(value) {
   return next.user;
 }
 
+/** Save a profile picture (a small resized image data URL or an https image URL). */
+export async function updateAvatar(value) {
+  const avatar = String(value ?? '').trim();
+  if (avatar && avatar.length > 700000) throw new Error('That image is too large. Choose a smaller picture.');
+  if (avatar && !/^(https?:\/\/|data:image\/)/i.test(avatar)) throw new Error('Choose a valid image file.');
+  const active = await ensureFreshSession();
+  if (!active) throw new Error('Log in again to change your profile picture.');
+  let meta = {};
+  try {
+    const me = await api('/auth/v1/user', { token: active.access_token });
+    if (me && me.user_metadata && typeof me.user_metadata === 'object') meta = me.user_metadata;
+  } catch {
+    /* keep the update going with only the avatar */
+  }
+  await api('/auth/v1/user', {
+    method: 'PUT',
+    token: active.access_token,
+    body: { data: { ...meta, avatar_url: avatar } },
+  });
+  const next = {
+    ...active,
+    user: {
+      ...active.user,
+      avatar_url: avatar,
+    },
+  };
+  saveSession(next);
+  await upsertProfile(next).catch(() => {});
+  emit('profile');
+  return next.user;
+}
+
 async function doRefresh() {
   if (!session || !session.refresh_token) throw new Error('Your session ended. Log in again.');
   const json = await api('/auth/v1/token?grant_type=refresh_token', {
@@ -424,6 +459,61 @@ async function accountFunction(payload, { token } = {}) {
     throw err;
   }
   return data || {};
+}
+
+async function bookingCall(payload, token) {
+  let res;
+  try {
+    res = await fetch(`${SUPABASE_URL}/functions/v1/tempo-booking`, {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_KEY,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new Error('Could not reach the server. Check your connection and try again.');
+  }
+  const text = await res.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+  if (!res.ok) {
+    const raw = data?.error || data?.message || `Request failed (${res.status})`;
+    const err = new Error(String(raw));
+    err.status = res.status;
+    throw err;
+  }
+  return data || {};
+}
+
+/** Call the booking Edge Function. Set auth: true for host/client actions. */
+export async function bookingRequest(payload, { auth = false } = {}) {
+  let active = null;
+  if (auth) {
+    active = await ensureFreshSession();
+    if (!active) {
+      const err = new Error('Log in to continue.');
+      err.status = 401;
+      throw err;
+    }
+  }
+  try {
+    return await bookingCall(payload, active?.access_token);
+  } catch (err) {
+    if (auth && err.status === 401 && session && session.refresh_token) {
+      active = await refreshOnce();
+      return bookingCall(payload, active.access_token);
+    }
+    throw err;
+  }
 }
 
 async function accountAuthed(payload) {

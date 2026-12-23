@@ -2,17 +2,18 @@
 
 import * as store from './store.js?v=3';
 import { ICON, icon, toast, beep } from './ui.js';
-import { renderWeek, refreshWeekNow } from './views/week.js?v=22';
-import { renderTasks } from './views/tasks.js?v=4';
+import { renderWeek, refreshWeekNow } from './views/week.js?v=23';
+import { renderTasks } from './views/tasks.js?v=5';
 import { renderNotes } from './views/notes.js?v=13';
 import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=3';
 import { renderMusic, toggleMusicPlayback } from './views/music.js?v=8';
 import { renderStats } from './views/stats.js?v=3';
-import { renderSettings } from './views/settings.js?v=16';
+import { renderSettings } from './views/settings.js?v=17';
+import { renderBooking } from './views/booking.js?v=1';
 import { openPalette, openShortcuts } from './palette.js?v=10';
 import { openEventModal } from './event-modal.js?v=13';
 import { openTaskModal } from './task-modal.js?v=3';
-import { initAccount } from './account.js?v=15';
+import { initAccount } from './account.js?v=16';
 import { initSync, syncNow } from './sync.js?v=10';
 import { initBackup } from './backup.js?v=2';
 import { getSession, onAuthChange } from './auth.js?v=10';
@@ -27,6 +28,7 @@ const scrim = document.getElementById('sidebarScrim');
 
 const NAV = [
   { id: 'week', match: ['week', 'day', 'agenda'], label: 'Planner', icon: 'calendar' },
+  { id: 'booking', label: 'Bookings', icon: 'external' },
   { id: 'tasks', label: 'Tasks', icon: 'tasks' },
   { id: 'notes', label: 'Notes', icon: 'note' },
   { id: 'focus', label: 'Focus', icon: 'timer' },
@@ -128,7 +130,19 @@ function renderSidebar(state) {
 
   sidebar.querySelectorAll('[data-nav]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      store.setUi({ view: btn.dataset.nav });
+      const nav = btn.dataset.nav;
+      if (nav === 'booking' && store.get().ui.bookSlug) {
+        store.setUi({ view: nav, bookSlug: '' });
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('book');
+          window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
+        } catch {
+          /* ignore */
+        }
+      } else {
+        store.setUi({ view: nav });
+      }
       closeSidebar();
     });
   });
@@ -170,6 +184,7 @@ function render() {
     else if (view === 'focus') renderFocus(viewRoot, state);
     else if (view === 'music') renderMusic(viewRoot, state);
     else if (view === 'stats') renderStats(viewRoot, state);
+    else if (view === 'booking') renderBooking(viewRoot, state);
     else renderSettings(viewRoot, state);
   } catch (err) {
     console.error(err);
@@ -363,9 +378,6 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     store.setUi({ view: TAB_VIEWS[Number(e.key) - 1] });
     closeSidebar();
-  } else if (e.key === '?') {
-    e.preventDefault();
-    openShortcuts();
   } else if (!meta && !e.altKey && (e.key === 'd' || e.key === 'D')) {
     toggleTheme();
   } else if (e.key === 'n' || e.key === 'N') {
@@ -407,6 +419,12 @@ window.addEventListener('pageshow', refreshTimeUI);
 const startView = store.get().settings.startView;
 if (startView && startView !== 'last' && ['week', 'tasks', 'notes', 'focus', 'music', 'stats', 'settings'].includes(startView)) {
   store.setUi({ view: startView });
+}
+try {
+  const bookParam = new URLSearchParams(window.location.search).get('book');
+  if (bookParam) store.setUi({ view: 'booking', bookSlug: bookParam.trim().toLowerCase() });
+} catch {
+  /* ignore URL parse errors */
 }
 
 initBackup();

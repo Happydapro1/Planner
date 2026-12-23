@@ -2,7 +2,7 @@
 
 import * as store from './store.js?v=3';
 import { openModal, toast, confirmDialog, icon } from './ui.js';
-import { uid, dateKey, addDays, parseKey, esc, formatShortDate, durationLabel } from './util.js';
+import { uid, dateKey, addDays, parseKey, esc, formatShortDate } from './util.js';
 import { scheduleTask, unscheduleTask } from './schedule.js?v=3';
 
 const PRIORITIES = [
@@ -21,7 +21,6 @@ export function openTaskModal({ task = null } = {}) {
   const initialCat = editing
     ? task.catId
     : (state.categories.some((c) => c.id === s.defaultTaskCatId) ? s.defaultTaskCatId : '');
-  const initialEst = editing ? task.estMins || 60 : (Number(s.defaultTaskMins) || 60);
   let subtasks = editing ? JSON.parse(JSON.stringify(task.subtasks || [])) : [];
 
   const catOptions = [
@@ -49,17 +48,10 @@ export function openTaskModal({ task = null } = {}) {
           <input type="hidden" name="priority" value="${initialPriority}">
         </div>
       </div>
-      <div class="form-grid">
-        <label class="field">
-          <span class="field-label">Due date</span>
-          <input class="input" type="date" name="due" value="${editing && task.due ? task.due : ''}">
-        </label>
-        <label class="field">
-          <span class="field-label">Estimate (minutes)</span>
-          <input class="input" type="number" name="estMins" min="5" max="720" step="5"
-            value="${initialEst}">
-        </label>
-      </div>
+      <label class="field">
+        <span class="field-label">Due date</span>
+        <input class="input" type="date" name="due" value="${editing && task.due ? task.due : ''}">
+      </label>
       <div class="quick-dates">
         <button type="button" class="chip" data-due-offset="0">Today</button>
         <button type="button" class="chip" data-due-offset="1">Tomorrow</button>
@@ -80,10 +72,9 @@ export function openTaskModal({ task = null } = {}) {
         <textarea class="textarea" name="notes" rows="3" placeholder="Context, links, next steps…">${esc(editing ? task.notes : '')}</textarea>
       </label>
       <p class="form-error" id="task-error" hidden></p>
-      ${editing ? `
+      ${editing && task.due ? `
       <div class="task-modal-meta">
-        <span>${icon('clock')} ${durationLabel(task.estMins || 60)} estimated</span>
-        ${task.due ? `<span>${icon('calendar')} Due ${formatShortDate(parseKey(task.due))}</span>` : ''}
+        <span>${icon('calendar')} Due ${formatShortDate(parseKey(task.due))}</span>
       </div>` : ''}
     </form>`;
 
@@ -193,7 +184,7 @@ export function openTaskModal({ task = null } = {}) {
       catId: String(data.get('catId') || ''),
       priority: Number(data.get('priority')) || 0,
       due: String(data.get('due') || ''),
-      estMins: Math.max(5, Number(data.get('estMins')) || 60),
+      estMins: editing ? Math.max(5, Number(task.estMins) || 60) : Math.max(5, Number(s.defaultTaskMins) || 60),
       notes: String(data.get('notes') || ''),
       subtasks: subtasks.map((x) => ({ ...x })),
     };

@@ -5,7 +5,7 @@ import { icon, pageHead, toast, confirmDialog } from '../ui.js';
 import { openTaskModal } from '../task-modal.js?v=3';
 import { scheduleTask, unscheduleTask } from '../schedule.js?v=3';
 import {
-  dateKey, parseKey, diffDays, esc, durationLabel, formatShortDate, pluralize, pct,
+  dateKey, parseKey, diffDays, esc, formatShortDate, pluralize, pct,
 } from '../util.js';
 
 let search = '';
@@ -81,7 +81,6 @@ function taskMarkup(task, state, scheduledIds) {
           ${cat ? `<span class="meta-chip" style="--cat:${store.catColor(cat.id)}"><i class="dot"></i>${esc(cat.name)}</span>` : ''}
           ${task.done ? '' : dueChip(task)}
           <span class="meta-chip prio-chip prio-${task.priority}">${icon('flag')}${PRIO_LABEL[task.priority] || 'Low'}</span>
-          <span class="meta-chip">${icon('clock')}${durationLabel(task.estMins || 60)}</span>
           ${total ? `<span class="meta-chip">${icon('tasks')}${doneSubs}/${total}</span>` : ''}
           ${scheduled ? `<span class="meta-chip is-linked">${icon('calendar')}On calendar</span>` : ''}
         </div>

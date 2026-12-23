@@ -437,6 +437,7 @@ function applySetting(key, value) {
       value = st.settings.dayEnd - 60;
     }
     st.settings[key] = value;
+    if (key === 'theme') st.settings.themeChosen = true;
   }, { history: false });
 }
 
@@ -829,8 +830,8 @@ function mount(root) {
           <p class="modal-text">This removes your Tempo account, synced planner data and cloud backups. Your planner on this device stays.</p>
           <form class="form" id="delete-account-form" novalidate>
             <label class="field">
-              <span class="field-label">Type confirm to continue</span>
-              <input class="input" type="text" name="confirm" placeholder="confirm" autocomplete="off" autocapitalize="none" spellcheck="false" data-delete-confirm>
+              <span class="field-label">Type Confirm to continue</span>
+              <input class="input" type="text" name="confirm" placeholder="Confirm" autocomplete="off" autocapitalize="words" spellcheck="false" data-delete-confirm>
             </label>
             <p class="form-error" data-form-error hidden></p>
           </form>`,
@@ -842,7 +843,7 @@ function mount(root) {
       const delBtn = modal.el.querySelector('[data-delete-confirm-btn]');
       const cancelBtn = modal.el.querySelector('[data-delete-cancel]');
       const errBox = modal.el.querySelector('[data-form-error]');
-      const matches = () => input.value.trim().toLowerCase() === 'confirm';
+      const matches = () => input.value.trim() === 'Confirm';
       input.addEventListener('input', () => {
         delBtn.disabled = !matches();
         if (errBox) {
@@ -858,7 +859,7 @@ function mount(root) {
         if (!matches()) {
           if (errBox) {
             errBox.hidden = false;
-            errBox.textContent = 'Type confirm to delete your account.';
+            errBox.textContent = 'Type Confirm to delete your account.';
           }
           input.focus();
           return;

@@ -321,9 +321,6 @@ export function openPalette() {
     if (e.key === 'Escape') {
       e.preventDefault();
       close();
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      close();
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       selected = Math.min(items.length - 1, selected + 1);

@@ -5,7 +5,36 @@ const CORS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') || 'https://pmnhsancjmkmtdotdejt.supabase.co').replace(/\/$/, '');
-const SERVICE_KEY = Deno.env.get('TEMPO_SERVICE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SECRET_KEY') || '';
+function resolveServiceKey() {
+  const candidates = [];
+  const rawKeys = Deno.env.get('SUPABASE_SECRET_KEYS') || '';
+  if (rawKeys) {
+    try {
+      const parsed = JSON.parse(rawKeys);
+      if (parsed && typeof parsed === 'object') {
+        if (typeof parsed.default === 'string') candidates.push(parsed.default);
+        for (const value of Object.values(parsed)) {
+          if (typeof value === 'string') candidates.push(value);
+        }
+      }
+    } catch {
+      /* ignore malformed environment JSON */
+    }
+  }
+  candidates.push(
+    Deno.env.get('TEMPO_SERVICE_KEY'),
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'),
+    Deno.env.get('SUPABASE_SECRET_KEY'),
+  );
+  return candidates.find((key) => key && !key.startsWith('sb_publishable_')) || '';
+}
+const SERVICE_KEY = resolveServiceKey();
+const SERVICE_KEY_IS_OPAQUE = SERVICE_KEY.startsWith('sb_');
+function serviceHeaders(extra = {}) {
+  const headers = { ...extra, apikey: SERVICE_KEY };
+  if (!SERVICE_KEY_IS_OPAQUE) headers.Authorization = `Bearer ${SERVICE_KEY}`;
+  return headers;
+}
 
 const EMAILJS_BOOKING_SERVICE_ID = Deno.env.get('EMAILJS_BOOKING_SERVICE_ID') || 'service_4nu9w1a';
 const EMAILJS_BOOKING_TO_RECEIVER_TEMPLATE_ID = Deno.env.get('EMAILJS_BOOKING_TO_RECEIVER_TEMPLATE_ID') || 'template_fhelvqi';
@@ -33,12 +62,10 @@ function fail(error, status = 400) {
 async function sb(path, { method = 'GET', body, prefer } = {}) {
   const res = await fetch(`${SUPABASE_URL}${path}`, {
     method,
-    headers: {
-      apikey: SERVICE_KEY,
-      Authorization: `Bearer ${SERVICE_KEY}`,
+    headers: serviceHeaders({
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...(prefer ? { Prefer: prefer } : {}),
-    },
+    }),
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
@@ -72,7 +99,7 @@ async function getProfile(userId) {
   if (!row) {
     try {
       const admin = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
-        headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` },
+        headers: serviceHeaders(),
       });
       if (admin.ok) {
         const u = await admin.json();

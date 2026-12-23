@@ -378,6 +378,9 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     store.setUi({ view: TAB_VIEWS[Number(e.key) - 1] });
     closeSidebar();
+  } else if (e.key === '?') {
+    e.preventDefault();
+    openShortcuts();
   } else if (!meta && !e.altKey && (e.key === 'd' || e.key === 'D')) {
     toggleTheme();
   } else if (e.key === 'n' || e.key === 'N') {

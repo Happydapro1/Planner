@@ -3,7 +3,7 @@
 import * as store from '../store.js?v=3';
 import { icon, pageHead, toast } from '../ui.js';
 import { openEventModal } from '../event-modal.js?v=13';
-import { getSession } from '../auth.js?v=9';
+import { getSession } from '../auth.js?v=10';
 import { openTaskModal } from '../task-modal.js?v=3';
 import { scheduleTask } from '../schedule.js?v=3';
 import {
@@ -165,7 +165,6 @@ function trayMarkup(state) {
                     <span class="tray-task-title">${esc(t.title)}</span>
                     <span class="tray-task-meta">
                       ${cat ? `<i class="dot" style="--cat:${store.catColor(cat.id)}"></i>${esc(cat.name)}` : 'No category'}
-                      · ${durationLabel(t.estMins || 60)}
                       ${t.due ? ` · due ${formatShortDate(parseKey(t.due))}` : ''}
                     </span>
                   </span>
@@ -610,6 +609,7 @@ function mount(root, state, dates) {
     setPreview(getPreview(root, col), start, end, s);
   });
   gridBody.addEventListener('dragleave', (e) => {
+    if (!dragTaskId) return;
     const col = e.target.closest('.day-col');
     if (col && !col.contains(e.relatedTarget)) {
       col.classList.remove('is-drop-target');
@@ -781,8 +781,6 @@ function onDragEnd(e) {
       else if (ev.overrides) delete ev.overrides[occurrenceKey];
       return;
     }
-    ev.start = target.start;
-    ev.end = target.end;
     if (recurring) {
       ev.date = null;
       if (ev.overrides && ev.overrides[occurrenceKey]) {

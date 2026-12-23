@@ -198,10 +198,10 @@ function openForgotPasswordModal(prefillEmail = '') {
           <p class="form-error" data-form-error hidden></p>
           <button type="submit" class="btn btn-primary btn-block">Send reset link</button>
         </form>
-        <p class="auth-fine">Open the link in the email to choose a new password. The link works for 15 minutes. Check your spam folder if you do not see it.</p>
+        <p class="auth-fine">Open the link in the email to choose a new password. The link works for 10 minutes. Check your spam folder if you do not see it.</p>
       </div>
       <div class="forgot-step" data-step="2" hidden>
-        <p class="form-row-note">If an account exists for <strong data-forgot-email>${esc(email)}</strong>, a reset link is on its way. Open the link to choose a new password. The link works for 15 minutes.</p>
+        <p class="form-row-note">If an account exists for <strong data-forgot-email>${esc(email)}</strong>, a reset link is on its way. Open the link to choose a new password. The link works for 10 minutes.</p>
         <div class="forgot-links">
           <button type="button" class="link-btn" data-forgot-resend>Resend link</button>
           <button type="button" class="link-btn" data-forgot-back>Use another email</button>

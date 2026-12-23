@@ -31,20 +31,24 @@
   filter: none;
 }
 
-.modal-login-code { max-width: 460px; }
-.modal-login-code .modal-head { padding: 18px 20px 0; }
-.modal-login-code .modal-body { padding: 16px 20px 18px; }
-.modal-login-code .modal-title { font-size: 23px; }
-.modal-login-code .modal-subtitle { font-size: 14px; line-height: 1.45; margin-top: 5px; }
-.modal-login-code .auth-form { gap: 13px; }
-.modal-login-code .field-label { font-size: 12.5px; }
-.modal-login-code .input-code { font-size: 28px; padding: 13px 12px; letter-spacing: .35em; }
-.modal-login-code .form-row-note { font-size: 12.5px; line-height: 1.5; margin-top: 0; }
-.modal-login-code .form-error { font-size: 12.5px; }
-.modal-login-code .btn { font-size: 16px; padding: 12px 16px; border-radius: 10px; }
-.modal-login-code .forgot-links { margin-top: 18px; gap: 14px 22px; align-items: center; }
-.modal-login-code .forgot-links .link-btn { font-size: 12.5px; }
-.modal-login-code .login-code-note { margin-top: 16px; }
+.modal-login-code { max-width: 410px; }
+.modal-login-code .modal-head { padding: 15px 18px 0; }
+.modal-login-code .modal-body { padding: 13px 18px 15px; }
+.modal-login-code .modal-title { font-size: 20px; }
+.modal-login-code .modal-subtitle { font-size: 12.5px; line-height: 1.45; margin-top: 4px; }
+.modal-login-code .auth-form { gap: 11px; }
+.modal-login-code .field-label { font-size: 11.5px; }
+.modal-login-code .input-code { font-size: 24px; padding: 10px 10px; letter-spacing: .28em; }
+.modal-login-code .form-row-note { font-size: 11.5px; line-height: 1.45; margin-top: 0; }
+.modal-login-code .form-error { font-size: 11.5px; }
+.modal-login-code .btn { font-size: 14px; padding: 10px 14px; border-radius: 9px; }
+.modal-login-code .forgot-links { margin-top: 14px; gap: 12px 18px; align-items: center; }
+.modal-login-code .forgot-links .link-btn { font-size: 11.5px; }
+.modal-login-code .login-code-note { margin-top: 12px; }
+
+/* Hide the "Now" badge on the current event. */
+.ev.is-now::after { display: none !important; content: none !important; }
+.ev.is-now .ev-top { padding-right: 0 !important; }
 
 /* Settings shortcuts card spans both columns and fills the row. */
 .shortcut-grid {
@@ -53,26 +57,26 @@
 }
 .shortcut-grid > div { padding: 5px 0; font-size: 11.5px; }
 
-/* Larger reset password popup so every field is easy to read. */
-.modal-forgot { max-width: 520px; }
-.modal-forgot .modal-head { padding: 24px 26px 0; }
-.modal-forgot .modal-body { padding: 20px 26px 26px; }
-.modal-forgot .modal-title { font-size: 26px; line-height: 1.2; }
-.modal-forgot .modal-subtitle { font-size: 16px; line-height: 1.45; margin-top: 6px; }
-.modal-forgot .modal-close { width: 40px; height: 40px; font-size: 18px; }
-.modal-forgot .auth-form { gap: 14px; }
-.modal-forgot .field-label { font-size: 14px; margin-bottom: 2px; }
-.modal-forgot .input { font-size: 17px; padding: 13px 14px; border-radius: 10px; }
-.modal-forgot .btn { font-size: 17px; padding: 13px 18px; border-radius: 10px; }
+/* Reset password popup: readable but slightly smaller. */
+.modal-forgot { max-width: 460px; }
+.modal-forgot .modal-head { padding: 19px 21px 0; }
+.modal-forgot .modal-body { padding: 16px 21px 20px; }
+.modal-forgot .modal-title { font-size: 21px; line-height: 1.2; }
+.modal-forgot .modal-subtitle { font-size: 14px; line-height: 1.45; margin-top: 4px; }
+.modal-forgot .modal-close { width: 34px; height: 34px; font-size: 16px; }
+.modal-forgot .auth-form { gap: 12px; }
+.modal-forgot .field-label { font-size: 12.5px; margin-bottom: 2px; }
+.modal-forgot .input { font-size: 15px; padding: 10px 12px; border-radius: 9px; }
+.modal-forgot .btn { font-size: 14.5px; padding: 11px 15px; border-radius: 9px; }
 .modal-forgot .auth-fine,
-.modal-forgot .form-row-note { font-size: 15px; line-height: 1.55; }
+.modal-forgot .form-row-note { font-size: 13px; line-height: 1.5; }
 .modal-forgot .form-row-note { margin-top: 0; }
-.modal-forgot .form-error { font-size: 14px; padding: 10px 12px; }
-.modal-forgot .forgot-links { margin-top: 18px; gap: 14px 22px; }
-.modal-forgot .forgot-links .link-btn { font-size: 15px; }
+.modal-forgot .form-error { font-size: 12.5px; padding: 8px 10px; }
+.modal-forgot .forgot-links { margin-top: 14px; gap: 12px 18px; }
+.modal-forgot .forgot-links .link-btn { font-size: 13px; }
 @media (max-width: 560px) {
-  .modal-forgot .modal-head { padding: 20px 18px 0; }
-  .modal-forgot .modal-body { padding: 16px 18px 20px; }
-  .modal-forgot .modal-title { font-size: 23px; }
-  .modal-forgot .modal-subtitle { font-size: 15px; }
+  .modal-forgot .modal-head { padding: 16px 16px 0; }
+  .modal-forgot .modal-body { padding: 13px 16px 16px; }
+  .modal-forgot .modal-title { font-size: 19px; }
+  .modal-forgot .modal-subtitle { font-size: 13px; }
 }

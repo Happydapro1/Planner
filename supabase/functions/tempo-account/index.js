@@ -10,6 +10,7 @@ const SERVICE_KEY = Deno.env.get('TEMPO_SERVICE_KEY') || Deno.env.get('SUPABASE_
 
 const EMAILJS_SERVICE_ID = Deno.env.get('EMAILJS_SERVICE_ID') || 'service_ftwjalv';
 const EMAILJS_RESET_TEMPLATE_ID = Deno.env.get('EMAILJS_RESET_TEMPLATE_ID') || 'template_lg06u4k';
+const EMAILJS_OTP_TEMPLATE_ID = Deno.env.get('EMAILJS_OTP_TEMPLATE_ID') || 'template_47c6gzp';
 const EMAILJS_PUBLIC_KEY = Deno.env.get('EMAILJS_PUBLIC_KEY') || 'jk-3NquOuq_r51-W4';
 const EMAILJS_PRIVATE_KEY = Deno.env.get('EMAILJS_PRIVATE_KEY') || '';
 const APP_URL = Deno.env.get('TEMPO_APP_URL') || 'https://planner-omega-five.vercel.app/';
@@ -22,6 +23,10 @@ const RESET_TTL_MS = RESET_TTL_MIN * 60 * 1000;
 const RESET_RATE_WINDOW_MS = 15 * 60 * 1000;
 const RESET_MAX_PER_EMAIL = 3;
 const RESET_MAX_PER_IP = 8;
+const OTP_TTL_MIN = 10;
+const OTP_TTL_MS = OTP_TTL_MIN * 60 * 1000;
+const OTP_RESEND_MS = 30 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
@@ -165,10 +170,10 @@ function resetEmailParams({ email, name, token }) {
   };
 }
 
-async function sendEmailJs(templateParams) {
+async function sendEmailJs(templateId, templateParams) {
   const payload = {
     service_id: EMAILJS_SERVICE_ID,
-    template_id: EMAILJS_RESET_TEMPLATE_ID,
+    template_id: templateId,
     user_id: EMAILJS_PUBLIC_KEY,
     template_params: templateParams,
   };
@@ -270,7 +275,7 @@ async function requestPasswordReset(req, body) {
   }
   const row = Array.isArray(inserted.data) ? inserted.data[0] : inserted.data;
 
-  const sent = await sendEmailJs(resetEmailParams({ email: user.email || email, name: user.display_name, token }));
+  const sent = await sendEmailJs(EMAILJS_RESET_TEMPLATE_ID, resetEmailParams({ email: user.email || email, name: user.display_name, token }));
   if (!sent.ok) {
     console.error('EmailJS reset send failed', sent.status, String(sent.text || '').slice(0, 300));
     if (row && row.id) {
@@ -351,6 +356,249 @@ async function confirmPasswordReset(body) {
   return json({ ok: true });
 }
 
+/* --------------------------------------------------- two-factor login codes */
+
+function newLoginCode() {
+  const max = 10 ** 6;
+  const limit = Math.floor(0x100000000 / max) * max;
+  const buf = new Uint32Array(1);
+  let value = limit;
+  while (value >= limit) {
+    crypto.getRandomValues(buf);
+    value = buf[0];
+  }
+  return String(value % max).padStart(6, '0');
+}
+
+function userName(user) {
+  const md = (user && user.user_metadata) || {};
+  const email = String((user && user.email) || '').trim();
+  let name = md.display_name || md.full_name || md.name || (email ? email.split('@')[0] : '');
+  name = String(name || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+  return name || 'Tempo user';
+}
+
+async function otpCodeHash(userId, code) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(`tempo-login-code-v1:${SERVICE_KEY}`),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(`${userId}:${code}`));
+  return Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function safeEqualText(a, b) {
+  const x = String(a || '');
+  const y = String(b || '');
+  if (x.length !== y.length) return false;
+  let diff = 0;
+  for (let i = 0; i < x.length; i += 1) diff |= x.charCodeAt(i) ^ y.charCodeAt(i);
+  return diff === 0;
+}
+
+function otpEmailParams({ email, name, code }) {
+  const to = String(email || '').trim().toLowerCase();
+  const minutes = OTP_TTL_MIN;
+  const message = `Your Tempo login code is ${code}. It works for ${minutes} minutes. If you did not try to log in, change your password.`;
+  return {
+    to_email: to,
+    email: to,
+    user_email: to,
+    reply_to: to,
+    to_name: name || 'Tempo user',
+    name: 'Tempo',
+    from_name: 'Tempo',
+    app_name: 'Tempo',
+    subject: 'Your Tempo login code',
+    title: 'Your Tempo login code',
+    passcode: code,
+    otp: code,
+    otp_code: code,
+    otpCode: code,
+    code,
+    verification_code: code,
+    token: code,
+    time: new Date().toLocaleString(),
+    expires: `${minutes} minutes`,
+    message,
+  };
+}
+
+async function activeLoginChallenge(userId) {
+  const res = await sb(`/rest/v1/login_challenges?select=id,email,code_hash,expires_at,resend_available_at,attempts&user_id=eq.${encodeURIComponent(userId)}&order=created_at.desc&limit=1`);
+  if (!res.ok) {
+    console.error('login challenge lookup failed', res.status, JSON.stringify(res.data));
+    return null;
+  }
+  return Array.isArray(res.data) ? res.data[0] || null : null;
+}
+
+async function sendLoginCodeEmail(user, code) {
+  const email = String((user && user.email) || '').trim().toLowerCase();
+  const sent = await sendEmailJs(EMAILJS_OTP_TEMPLATE_ID, otpEmailParams({ email, name: userName(user), code }));
+  if (!sent.ok) {
+    console.error('EmailJS login code send failed', sent.status, String(sent.text || '').slice(0, 200));
+  }
+  return sent.ok;
+}
+
+async function requestLoginCode(req) {
+  const user = await requireUser(req);
+  if (!user) return fail('Log in again to get a new code.', 401);
+  if (!(await getTwoFactor(user.id))) return fail('Two-factor login is not on for this account.', 400);
+  const email = String(user.email || '').trim().toLowerCase();
+  if (!email || !EMAIL_RE.test(email)) return fail('This account has no email address. Update it and try again.', 400);
+
+  const now = Date.now();
+  const existing = await activeLoginChallenge(user.id);
+  if (existing) {
+    const waitUntil = Date.parse(existing.resend_available_at || '');
+    if (Number.isFinite(waitUntil) && waitUntil > now) {
+      const wait = Math.max(1, Math.ceil((waitUntil - now) / 1000));
+      return fail(`Wait ${wait} seconds before asking for a new code.`, 429);
+    }
+  }
+
+  deleteRows(`/rest/v1/login_challenges?expires_at=lt.${encodeURIComponent(new Date(now - 60 * 60 * 1000).toISOString())}`);
+  await sb(`/rest/v1/login_challenges?user_id=eq.${encodeURIComponent(user.id)}`, { method: 'DELETE' });
+
+  const code = newLoginCode();
+  const codeHash = await otpCodeHash(user.id, code);
+  const expiresIso = new Date(now + OTP_TTL_MS).toISOString();
+  const resendIso = new Date(now + OTP_RESEND_MS).toISOString();
+  const inserted = await sb('/rest/v1/login_challenges', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: {
+      user_id: user.id,
+      email,
+      code_hash: codeHash,
+      expires_at: expiresIso,
+      resend_available_at: resendIso,
+      attempts: 0,
+      access_token: '',
+      refresh_token: '',
+      user_data: {},
+    },
+  });
+  if (!inserted.ok) {
+    console.error('login challenge insert failed', inserted.status, JSON.stringify(inserted.data));
+    return fail('Could not start two-factor login. Try again.', 500);
+  }
+
+  if (!(await sendLoginCodeEmail(user, code))) {
+    const row = Array.isArray(inserted.data) ? inserted.data[0] : inserted.data;
+    if (row && row.id) {
+      await sb(`/rest/v1/login_challenges?id=eq.${encodeURIComponent(row.id)}`, { method: 'DELETE' });
+    }
+    return fail('Could not send the code email. Try again in a moment.', 502);
+  }
+  return json({ ok: true, expires_at: expiresIso, resend_available_at: resendIso });
+}
+
+async function verifyLoginCode(req, body) {
+  const user = await requireUser(req);
+  if (!user) return fail('Log in again to get a new code.', 401);
+  const code = String(body?.code ?? '').trim();
+  if (!/^\d{6}$/.test(code)) return fail('Enter the 6-digit code from your email.', 400);
+
+  const row = await activeLoginChallenge(user.id);
+  if (!row) return fail('Code has expired. Log in again.', 400);
+  const now = Date.now();
+  const expiresAt = Date.parse(row.expires_at || '');
+  if (!Number.isFinite(expiresAt) || expiresAt <= now) {
+    await sb(`/rest/v1/login_challenges?id=eq.${encodeURIComponent(row.id)}`, { method: 'DELETE' });
+    return fail('Code has expired. Log in again.', 400);
+  }
+  const attempts = Number(row.attempts) || 0;
+  if (attempts >= OTP_MAX_ATTEMPTS) {
+    await sb(`/rest/v1/login_challenges?id=eq.${encodeURIComponent(row.id)}`, { method: 'DELETE' });
+    return fail('Too many tries. Log in again.', 400);
+  }
+
+  const submittedHash = await otpCodeHash(user.id, code);
+  if (!safeEqualText(submittedHash, row.code_hash || '')) {
+    const nextAttempts = attempts + 1;
+    if (nextAttempts >= OTP_MAX_ATTEMPTS) {
+      await sb(`/rest/v1/login_challenges?id=eq.${encodeURIComponent(row.id)}`, { method: 'DELETE' });
+      return fail('Too many tries. Log in again.', 400);
+    }
+    await sb(`/rest/v1/login_challenges?id=eq.${encodeURIComponent(row.id)}`, {
+      method: 'PATCH',
+      body: { attempts: nextAttempts },
+    });
+    return fail('Code is not correct or has expired.', 400);
+  }
+
+  const claimed = await sb(`/rest/v1/login_challenges?id=eq.${encodeURIComponent(row.id)}`, {
+    method: 'DELETE',
+    prefer: 'return=representation',
+  });
+  if (!claimed.ok || !Array.isArray(claimed.data) || claimed.data.length === 0) {
+    return fail('Code has expired. Log in again.', 400);
+  }
+  return json({ ok: true });
+}
+
+async function resendLoginCode(req) {
+  const user = await requireUser(req);
+  if (!user) return fail('Log in again to get a new code.', 401);
+  if (!(await getTwoFactor(user.id))) return fail('Two-factor login is not on for this account.', 400);
+  const row = await activeLoginChallenge(user.id);
+  if (!row) return fail('Code has expired. Log in again.', 400);
+
+  const now = Date.now();
+  const resendAt = Date.parse(row.resend_available_at || '');
+  if (Number.isFinite(resendAt) && resendAt > now) {
+    const wait = Math.max(1, Math.ceil((resendAt - now) / 1000));
+    return fail(`Wait ${wait} seconds before asking for a new code.`, 429);
+  }
+
+  const code = newLoginCode();
+  const codeHash = await otpCodeHash(user.id, code);
+  const expiresIso = new Date(now + OTP_TTL_MS).toISOString();
+  const resendIso = new Date(now + OTP_RESEND_MS).toISOString();
+  const updated = await sb(`/rest/v1/login_challenges?id=eq.${encodeURIComponent(row.id)}`, {
+    method: 'PATCH',
+    prefer: 'return=representation',
+    body: {
+      code_hash: codeHash,
+      expires_at: expiresIso,
+      resend_available_at: resendIso,
+      attempts: 0,
+    },
+  });
+  if (!updated.ok) {
+    console.error('login challenge resend update failed', updated.status, JSON.stringify(updated.data));
+    return fail('Could not send a new code. Try again.', 500);
+  }
+
+  if (!(await sendLoginCodeEmail(user, code))) {
+    await sb(`/rest/v1/login_challenges?id=eq.${encodeURIComponent(row.id)}`, {
+      method: 'PATCH',
+      body: {
+        code_hash: row.code_hash,
+        expires_at: row.expires_at,
+        resend_available_at: row.resend_available_at,
+        attempts: row.attempts,
+      },
+    });
+    return fail('Could not send the code email. Try again in a moment.', 502);
+  }
+  return json({ ok: true, expires_at: expiresIso, resend_available_at: resendIso });
+}
+
+async function cancelLoginCode(req) {
+  const user = await requireUser(req);
+  if (!user) return fail('Log in again to continue.', 401);
+  await sb(`/rest/v1/login_challenges?user_id=eq.${encodeURIComponent(user.id)}`, { method: 'DELETE' });
+  return json({ ok: true });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   if (req.method !== 'POST') return fail('Method not allowed.', 405);
@@ -369,6 +617,18 @@ Deno.serve(async (req) => {
       if (typeof body.enabled !== 'boolean') return fail('Could not update the two-factor setting.', 400);
       const twoFactor = await setTwoFactor(user.id, body.enabled);
       return json({ ok: true, two_factor_enabled: twoFactor });
+    }
+    if (action === 'login-code-request') {
+      return await requestLoginCode(req);
+    }
+    if (action === 'login-code-verify') {
+      return await verifyLoginCode(req, body);
+    }
+    if (action === 'login-code-resend') {
+      return await resendLoginCode(req);
+    }
+    if (action === 'login-code-cancel') {
+      return await cancelLoginCode(req);
     }
     if (action === 'password-reset-request') {
       return await requestPasswordReset(req, body);

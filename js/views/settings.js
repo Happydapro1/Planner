@@ -7,7 +7,7 @@ import { getLocalBackups, restoreBackup } from '../backup.js?v=2';
 import {
   getSession, updateDisplayName, normalizeDisplayName, displayNameError, signOut, deleteAccount,
   getTwoFactorStatus, setTwoFactorEnabled,
-} from '../auth.js?v=9';
+} from '../auth.js?v=10';
 import {
   dateKey, parseKey, timeInputValue, parseTimeValue, downloadFile, readFileText,
   esc, pad2, addDays, DAY_NAMES, formatLongDate,
@@ -29,7 +29,7 @@ let twoFactor = { userId: undefined, enabled: false, loaded: false, busy: false,
 
 function twoFactorHintText(on) {
   return on
-    ? 'On · We email a 6-digit code when you log in with your password'
+    ? 'On · Our server emails a 6-digit code when you log in with your password'
     : 'Off · Email a 6-digit code when you log in with your password';
 }
 
@@ -403,18 +403,22 @@ export function renderSettings(root, state) {
           </div>
         </div>
 
-        <div class="card settings-card">
+        <div class="card settings-card settings-card-wide">
           <div class="card-head"><h2>${icon('command')} Keyboard shortcuts</h2></div>
           <div class="shortcut-grid">
             <div><kbd>⌘</kbd><kbd>K</kbd><span>Command palette</span></div>
+            <div><kbd>1</kbd>–<kbd>7</kbd><span>Switch tabs (1 Planner … 7 Settings)</span></div>
             <div><kbd>N</kbd><span>New event</span></div>
             <div><kbd>⇧</kbd><kbd>N</kbd><span>New task</span></div>
             <div><kbd>T</kbd><span>Jump to today</span></div>
+            <div><kbd>D</kbd><span>Toggle dark / light theme</span></div>
             <div><kbd>←</kbd><kbd>→</kbd><span>Previous / next week</span></div>
             <div><kbd>Space</kbd><span>Play / pause music (Music tab)</span></div>
+            <div><kbd>⌘</kbd><kbd>S</kbd><span>Sync now (signed in)</span></div>
             <div><kbd>⌘</kbd><kbd>Z</kbd><span>Undo</span></div>
             <div><kbd>⇧</kbd><kbd>⌘</kbd><kbd>Z</kbd><span>Redo</span></div>
             <div><kbd>?</kbd><span>Shortcut help</span></div>
+            <div><kbd>Esc</kbd><span>Close dialogs</span></div>
           </div>
         </div>
       </div>

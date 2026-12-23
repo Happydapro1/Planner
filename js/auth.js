@@ -1,7 +1,5 @@
 /* Supabase Auth over REST. No external library; all requests use JSON and the public key. */
 
-import { createOtpChallenge, verifyOtpChallenge, resendOtpChallenge, clearOtpChallenge } from './otp.js?v=1';
-
 export const APP_URL = 'https://planner-omega-five.vercel.app/';
 const SUPABASE_URL = 'https://pmnhsancjmkmtdotdejt.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_5_KzQu__kXI8TmzsVoxXpw_5cXpUKaZ';
@@ -247,10 +245,9 @@ export async function signIn({ email, password }) {
   if (security && security.two_factor_enabled) {
     pendingLogin = next;
     try {
-      await createOtpChallenge(next.user.email, next.user.display_name);
+      await accountFunction({ action: 'login-code-request' }, { token: next.access_token });
     } catch (err) {
       pendingLogin = null;
-      clearOtpChallenge();
       throw err;
     }
     return { requires2FA: true, email: next.user.email };
@@ -261,29 +258,35 @@ export async function signIn({ email, password }) {
   return { session: next };
 }
 
-/** Finish a login that needs a 6-digit email code. */
+/** Finish a login that needs a 6-digit email code. The code is checked on the server. */
 export async function verifyLoginCode(code) {
-  if (!pendingLogin) throw new Error('Log in again to get a new code.');
-  verifyOtpChallenge(code);
-  const next = pendingLogin;
+  const pending = pendingLogin;
+  if (!pending) throw new Error('Log in again to get a new code.');
+  const clean = String(code ?? '').trim();
+  if (!/^\d{6}$/.test(clean)) throw new Error('Enter the 6-digit code from your email.');
+  await accountFunction({ action: 'login-code-verify', code: clean }, { token: pending.access_token });
+  if (pendingLogin !== pending) throw new Error('Log in again to get a new code.');
   pendingLogin = null;
-  saveSession(next);
-  await upsertProfile(next).catch(() => {});
+  saveSession(pending);
+  await upsertProfile(pending).catch(() => {});
   emit('signin');
-  return next;
+  return pending;
 }
 
 /** Send a new 6-digit login code for the waiting login. */
 export async function resendLoginCode() {
   if (!pendingLogin) throw new Error('Log in again to get a new code.');
-  await resendOtpChallenge();
+  await accountFunction({ action: 'login-code-resend' }, { token: pendingLogin.access_token });
   return true;
 }
 
 /** Drop the waiting login when the user goes back to the login form. */
 export function cancelPendingLogin() {
+  const pending = pendingLogin;
   pendingLogin = null;
-  clearOtpChallenge();
+  if (pending && pending.access_token) {
+    accountFunction({ action: 'login-code-cancel' }, { token: pending.access_token }).catch(() => {});
+  }
 }
 
 /** Change the display name of the signed-in account. */
@@ -388,7 +391,7 @@ export async function signOut() {
   emit('signout');
 }
 
-/* Login codes use EmailJS from the browser. Password reset links are made and checked by the tempo-account Edge Function and sent with EmailJS. Two-factor settings and account deletion also use that Edge Function. */
+/* Login codes, password reset links, two-factor settings and account deletion are made and checked by the tempo-account Edge Function. Login codes and reset links are sent with EmailJS from that server function. The browser never gets the login code. */
 
 async function accountFunction(payload, { token } = {}) {
   let res;

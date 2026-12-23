@@ -141,18 +141,18 @@ function resetEmailParams({ email, name, token }) {
   const to = String(email || '').trim().toLowerCase();
   const link = resetLink(token);
   const minutes = RESET_TTL_MIN;
-  const message = `We received a request to reset the password for your Tempo account.\n\nOpen this link to choose a new password:\n${link}\n\nThis link works for ${minutes} minutes and can be used one time. If you did not ask for a password reset, you can ignore this email.`;
+  const message = `We received a request to reset the password for your Tempo Planner account.\n\nOpen this link to choose a new password:\n${link}\n\nThis link works for ${minutes} minutes and can be used one time. If you did not ask for a password reset, you can ignore this email.`;
   return {
     to_email: to,
     email: to,
     user_email: to,
     reply_to: to,
-    to_name: name || 'Tempo user',
-    name: 'Tempo',
-    from_name: 'Tempo',
-    app_name: 'Tempo',
-    subject: 'Reset your Tempo password',
-    title: 'Reset your Tempo password',
+    to_name: name || 'Tempo Planner user',
+    name: 'Tempo Planner',
+    from_name: 'Tempo Planner',
+    app_name: 'Tempo Planner',
+    subject: 'Reset your Tempo Planner password',
+    title: 'Reset your Tempo Planner password',
     reset_link: link,
     reset_url: link,
     reset_password_link: link,
@@ -403,18 +403,18 @@ function safeEqualText(a, b) {
 function otpEmailParams({ email, name, code }) {
   const to = String(email || '').trim().toLowerCase();
   const minutes = OTP_TTL_MIN;
-  const message = `Your Tempo login code is ${code}. It works for ${minutes} minutes. If you did not try to log in, change your password.`;
+  const message = `Your Tempo Planner login code is ${code}. It works for ${minutes} minutes. If you did not try to log in, change your password.`;
   return {
     to_email: to,
     email: to,
     user_email: to,
     reply_to: to,
-    to_name: name || 'Tempo user',
-    name: 'Tempo',
-    from_name: 'Tempo',
-    app_name: 'Tempo',
-    subject: 'Your Tempo login code',
-    title: 'Your Tempo login code',
+    to_name: name || 'Tempo Planner user',
+    name: 'Tempo Planner',
+    from_name: 'Tempo Planner',
+    app_name: 'Tempo Planner',
+    subject: 'Your Tempo Planner login code',
+    title: 'Your Tempo Planner login code',
     passcode: code,
     otp: code,
     otp_code: code,

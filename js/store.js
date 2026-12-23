@@ -35,7 +35,8 @@ const BASE_SETTINGS = {
   dayEnd: 23 * 60,
   slot: 30,
   hour24: true,
-  theme: 'dark',
+  theme: 'system',
+  themeChosen: false,
   accent: 'indigo',
   showWeekends: true,
   defaultDuration: 60,
@@ -61,6 +62,10 @@ const BASE_SETTINGS = {
 function cleanSettings(raw) {
   const merged = { ...BASE_SETTINGS, ...(raw || {}) };
   delete merged.compact;
+  if (!['system', 'light', 'dark'].includes(merged.theme)) merged.theme = 'system';
+  merged.themeChosen = !!merged.themeChosen;
+  // Older versions saved dark as the default before the user picked a theme.
+  if (!merged.themeChosen && merged.theme === 'dark') merged.theme = 'system';
   if (!['last', 'week', 'tasks', 'notes', 'focus', 'music', 'stats', 'settings'].includes(merged.startView)) {
     merged.startView = 'last';
   }

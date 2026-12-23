@@ -8,6 +8,27 @@
   <meta name="theme-color" content="#080b11">
   <meta name="color-scheme" content="dark light">
   <script>
+    /* Apply the saved theme early. New users follow the system theme. */
+    (function () {
+      var theme = 'system';
+      try {
+        var raw = localStorage.getItem('tempo.planner.v1');
+        if (raw) {
+          var saved = JSON.parse(raw);
+          var s = saved && saved.settings;
+          if (s && s.theme === 'light') theme = 'light';
+          else if (s && s.theme === 'dark' && s.themeChosen === true) theme = 'dark';
+        }
+      } catch (err) {}
+      var resolved = theme === 'system'
+        ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+        : theme;
+      document.documentElement.dataset.theme = resolved;
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', resolved === 'light' ? '#f4f6fb' : '#080b11');
+    })();
+  </script>
+  <script>
     /* Block legacy Supabase recovery emails. Tempo uses its own reset service. */
     (function () {
       if (!window.fetch) return;
@@ -95,7 +116,7 @@
     <div class="noscript">Tempo needs JavaScript to run. Please enable it and reload.</div>
   </noscript>
 
-  <script type="module" src="js/app.js?v=40"></script>
+  <script type="module" src="js/app.js?v=41"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
       window.addEventListener('load', () => {

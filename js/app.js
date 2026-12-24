@@ -2,14 +2,15 @@
 
 import * as store from './store.js?v=3';
 import { ICON, icon, toast, beep } from './ui.js';
-import { renderWeek, refreshWeekNow } from './views/week.js?v=23';
+import { renderWeek, refreshWeekNow } from './views/week.js?v=24';
 import { renderTasks } from './views/tasks.js?v=5';
 import { renderNotes } from './views/notes.js?v=13';
 import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=3';
 import { renderMusic, toggleMusicPlayback } from './views/music.js?v=8';
 import { renderStats } from './views/stats.js?v=3';
 import { renderSettings } from './views/settings.js?v=17';
-import { renderBooking } from './views/booking.js?v=3';
+import { renderBooking } from './views/booking.js?v=4';
+import { initBookingCalendar } from './booking-calendar.js?v=1';
 import { openPalette, openShortcuts } from './palette.js?v=10';
 import { openEventModal } from './event-modal.js?v=13';
 import { openTaskModal } from './task-modal.js?v=3';
@@ -436,5 +437,6 @@ onAuthChange(() => render());
 render();
 initAccount();
 initSync();
+initBookingCalendar();
 setInterval(checkReminders, 30000);
 setTimeout(checkReminders, 3000);

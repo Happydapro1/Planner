@@ -85,7 +85,10 @@
   color: var(--text);
 }
 .booking-day:active { transform: translateY(1px); }
-.booking-day:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.booking-day:focus,
+.booking-day:focus-visible,
+.booking-day:focus-within { outline: none; }
+.booking-day input:focus { outline: none; }
 .booking-tz {
   display: flex;
   align-items: center;
@@ -165,7 +168,9 @@
   border-radius: 10px;
   background: var(--panel-2);
 }
-.booking-item.is-past { opacity: .62; }
+.booking-item.is-expired .booking-item-main { opacity: .62; }
+.booking-item.is-expired .booking-item-ref > span { opacity: .62; }
+.booking-item.is-expired .booking-clear-btn { opacity: .75; }
 .booking-item-main { min-width: 0; }
 .booking-item-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; font-weight: 650; }
 .booking-role {
@@ -189,8 +194,12 @@
 }
 .booking-item-ref { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; color: var(--muted); font-size: 10px; }
 .booking-item-ref em { font-style: normal; font-weight: 650; color: var(--good); }
-.booking-item.is-past .booking-item-ref em { color: var(--muted); }
+.booking-item.is-expired .booking-item-ref em { color: #fb923c; }
+[data-theme="light"] .booking-item.is-expired .booking-item-ref em { color: #ea580c; }
 .booking-clear-btn { padding: 4px 8px; font-size: 10.5px; }
+
+.ev-booking { cursor: pointer; }
+.agenda-item.agenda-booking { border-color: color-mix(in srgb, #0ea5e9 35%, transparent); }
 
 .booking-signed-in {
   display: inline-flex;

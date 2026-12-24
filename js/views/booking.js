@@ -27,6 +27,7 @@ let bookings = [];
 let form = { weekdays: [1, 2, 3, 4, 5], start_min: 540, end_min: 1020, slot_minutes: 30 };
 let saving = false;
 let clearingId = '';
+let clearingAll = false;
 let searching = false;
 let searchQuery = '';
 let searchError = '';
@@ -301,7 +302,10 @@ function hostMarkup(session) {
       <div class="card booking-card booking-wide">
         <div class="card-head booking-card-head">
           <h2>${icon('tasks')} Confirmed bookings</h2>
-          <button type="button" class="btn btn-sm btn-ghost" data-refresh-bookings>${icon('reset')} Refresh</button>
+          <div class="booking-card-actions">
+            <button type="button" class="btn btn-sm btn-ghost booking-clear-all-btn" data-clear-all-bookings ${clearingAll || !bookings.length ? 'disabled' : ''} title="Remove all bookings from your list. Search a booking ID to restore one while it is still upcoming.">${icon('trash')} ${clearingAll ? 'Clearing…' : 'Clear all'}</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-refresh-bookings>${icon('reset')} Refresh</button>
+          </div>
         </div>
         <form class="booking-search" id="booking-search-form" novalidate>
           <div class="booking-search-row">
@@ -425,6 +429,24 @@ async function clearBooking(id) {
   }
 }
 
+async function clearAllBookings() {
+  if (clearingAll || !bookings.length) return;
+  clearingAll = true;
+  refresh();
+  try {
+    await bookingRequest({ action: 'clear-all-bookings' }, { auth: true });
+    bookings = [];
+    searchError = '';
+    toast('All bookings cleared from your list. Search an ID to restore one while it is still upcoming.', { type: 'success', duration: 6000 });
+  } catch (err) {
+    toast((err && err.message) || 'Could not clear your bookings.', { type: 'warn' });
+  } finally {
+    clearingAll = false;
+    dashboardKey = '';
+    refresh();
+  }
+}
+
 async function searchBooking() {
   if (searching) return;
   const query = searchQuery.trim();
@@ -520,6 +542,7 @@ function mountHost(root, session) {
   root.querySelectorAll('[data-clear-booking]').forEach((btn) => {
     btn.addEventListener('click', () => clearBooking(btn.dataset.clearBooking));
   });
+  root.querySelector('[data-clear-all-bookings]')?.addEventListener('click', clearAllBookings);
 }
 
 /* ------------------------------------------------------------ client side */
@@ -870,6 +893,7 @@ export function renderBooking(root, state) {
     availability = null;
     bookings = [];
     clearingId = '';
+    clearingAll = false;
     searching = false;
     searchQuery = '';
     searchError = '';

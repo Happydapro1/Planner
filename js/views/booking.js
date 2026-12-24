@@ -3,6 +3,7 @@
 import * as store from '../store.js?v=3';
 import { getSession, bookingRequest } from '../auth.js?v=10';
 import { openAuthModal } from '../account.js?v=16';
+import { setBookingCalendarList, refreshBookingCalendar, isBookingGone } from '../booking-calendar.js?v=1';
 import { icon, pageHead, toast } from '../ui.js';
 import { esc, timeInputValue, parseTimeValue, DAY_NAMES } from '../util.js';
 
@@ -109,6 +110,11 @@ function avatarMarkup(url) {
   return `<span class="account-avatar account-avatar-lg booking-host-avatar">${AVATAR_ICON}</span>`;
 }
 
+function isBookingEnded(b, now = Date.now()) {
+  const ends = new Date(b && b.ends_at).getTime();
+  return Number.isFinite(ends) && ends <= now;
+}
+
 function sortBookingsByDate(list) {
   const now = Date.now();
   const time = (b, field) => {
@@ -116,8 +122,8 @@ function sortBookingsByDate(list) {
     return Number.isNaN(value) ? 0 : value;
   };
   return [...list].sort((a, b) => {
-    const aPast = time(a, 'ends_at') < now;
-    const bPast = time(b, 'ends_at') < now;
+    const aPast = isBookingEnded(a, now);
+    const bPast = isBookingEnded(b, now);
     if (aPast !== bPast) return aPast ? 1 : -1;
     if (!aPast) {
       return time(a, 'starts_at') - time(b, 'starts_at') || Number(a.start_min || 0) - Number(b.start_min || 0);
@@ -140,6 +146,28 @@ function formatBookingRange(booking) {
   return { date, time };
 }
 
+/** Format a slot with the browser clock so each user sees their own local time. */
+function formatSlotLocal(slot, { long = false } = {}) {
+  const start = new Date(slot && (slot.client_start || slot.start));
+  if (Number.isNaN(start.getTime())) {
+    return {
+      date: String((slot && slot.client_date) || ''),
+      time: String((slot && slot.client_time) || ''),
+      range: String((slot && slot.client_time) || ''),
+    };
+  }
+  const end = new Date(slot.client_end || slot.end);
+  const timeOpts = { hour: 'numeric', minute: '2-digit' };
+  const dateOpts = long
+    ? { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }
+    : { weekday: 'short', month: 'short', day: 'numeric' };
+  const time = start.toLocaleTimeString(undefined, timeOpts);
+  const range = !Number.isNaN(end.getTime()) && end.getTime() > start.getTime()
+    ? `${time}–${end.toLocaleTimeString(undefined, timeOpts)}`
+    : time;
+  return { date: start.toLocaleDateString(undefined, dateOpts), time, range };
+}
+
 /* -------------------------------------------------------------- host side */
 
 function ensureDashboard(userId, { force = false, resetForm = false } = {}) {
@@ -154,7 +182,10 @@ function ensureDashboard(userId, { force = false, resetForm = false } = {}) {
     .then((res) => {
       if (sessionUserId !== tokenUser) return;
       availability = res.availability || null;
-      bookings = sortBookingsByDate(Array.isArray(res.bookings) ? res.bookings : []);
+      bookings = sortBookingsByDate(
+        (Array.isArray(res.bookings) ? res.bookings : []).filter((b) => !isBookingGone(b)),
+      );
+      setBookingCalendarList(bookings, tokenUser);
       if (!hadRow || resetForm) resetFormFromAvailability(availability);
       dashboardKey = key;
     })
@@ -170,19 +201,23 @@ function ensureDashboard(userId, { force = false, resetForm = false } = {}) {
 }
 
 function bookingListMarkup(session) {
-  if (!session || !session.user || !bookings.length) {
+  const rows = sortBookingsByDate(bookings.filter((b) => !isBookingGone(b)));
+  if (!session || !session.user || !rows.length) {
     return `<div class="booking-empty-inline">${icon('calendar')} No confirmed bookings yet. They appear here after a client confirms a slot.</div>`;
   }
-  const rows = sortBookingsByDate(bookings);
-  const upcoming = rows.filter((b) => new Date(b.ends_at).getTime() >= Date.now());
-  const past = rows.filter((b) => new Date(b.ends_at).getTime() < Date.now());
+  const now = Date.now();
+  const upcoming = rows.filter((b) => !isBookingEnded(b, now));
+  const expired = rows.filter((b) => isBookingEnded(b, now));
   const item = (b) => {
     const isHost = String(b.host_id) === String(session.user.id);
     const other = isHost ? b.client : b.host;
     const range = formatBookingRange(b);
-    const isPast = new Date(b.ends_at).getTime() < Date.now();
+    const isExpired = isBookingEnded(b, now);
     const isClearing = String(clearingId) === String(b.id);
-    return `<div class="booking-item ${isPast ? 'is-past' : ''}">
+    const clearTitle = isExpired
+      ? 'Remove this expired booking from your list.'
+      : 'Remove from your list. Search the booking ID to restore it while it is still upcoming.';
+    return `<div class="booking-item ${isExpired ? 'is-expired' : ''}">
       <div class="booking-item-main">
         <div class="booking-item-title">${esc((other && other.name) || 'Tempo user')}
           <span class="booking-role">${isHost ? 'You are the host' : 'You are the client'}</span>
@@ -193,13 +228,13 @@ function bookingListMarkup(session) {
       <div class="booking-item-side">
         <div class="booking-item-ref">
           <span>${esc(b.ref || '')}</span>
-          <em>${isPast ? 'Past' : 'Confirmed'}</em>
+          <em>${isExpired ? 'Expired' : 'Confirmed'}</em>
         </div>
-        <button type="button" class="btn btn-sm btn-ghost booking-clear-btn" data-clear-booking="${esc(b.id)}" ${isClearing ? 'disabled' : ''} title="Remove from your list. Search the booking ID to restore it while it is still upcoming.">${icon('x')} ${isClearing ? 'Clearing…' : 'Clear'}</button>
+        <button type="button" class="btn btn-sm btn-ghost booking-clear-btn" data-clear-booking="${esc(b.id)}" ${isClearing ? 'disabled' : ''} title="${clearTitle}">${icon('x')} ${isClearing ? 'Clearing…' : 'Clear'}</button>
       </div>
     </div>`;
   };
-  return `<div class="booking-items">${upcoming.map(item).join('')}${past.slice(0, 8).map(item).join('')}</div>`;
+  return `<div class="booking-items">${upcoming.map(item).join('')}${expired.map(item).join('')}</div>`;
 }
 
 function hostMarkup(session) {
@@ -238,6 +273,7 @@ function hostMarkup(session) {
   }
 
   const hasLink = !!(availability && availability.slug);
+  const hasVisibleBookings = bookings.some((b) => !isBookingGone(b));
   const url = hasLink ? linkFor(availability.slug) : '';
   const dayButtons = DAY_NAMES.map((day, index) => {
     const on = form.weekdays.includes(index);
@@ -303,7 +339,7 @@ function hostMarkup(session) {
         <div class="card-head booking-card-head">
           <h2>${icon('tasks')} Confirmed bookings</h2>
           <div class="booking-card-actions">
-            <button type="button" class="btn btn-sm btn-ghost booking-clear-all-btn" data-clear-all-bookings ${clearingAll || !bookings.length ? 'disabled' : ''} title="Remove all bookings from your list. Search a booking ID to restore one while it is still upcoming.">${icon('trash')} ${clearingAll ? 'Clearing…' : 'Clear all'}</button>
+            <button type="button" class="btn btn-sm btn-ghost booking-clear-all-btn" data-clear-all-bookings ${clearingAll || !hasVisibleBookings ? 'disabled' : ''} title="Remove all bookings from your list. Search a booking ID to restore one while it is still upcoming.">${icon('trash')} ${clearingAll ? 'Clearing…' : 'Clear all'}</button>
             <button type="button" class="btn btn-sm btn-ghost" data-refresh-bookings>${icon('reset')} Refresh</button>
           </div>
         </div>
@@ -419,6 +455,7 @@ async function clearBooking(id) {
   try {
     await bookingRequest({ action: 'clear-booking', id: String(id) }, { auth: true });
     bookings = bookings.filter((b) => String(b.id) !== String(id));
+    setBookingCalendarList(bookings, sessionUserId);
     toast('Booking cleared from your list. Search its ID to restore it.', { type: 'success', duration: 5000 });
   } catch (err) {
     toast((err && err.message) || 'Could not clear this booking.', { type: 'warn' });
@@ -437,6 +474,7 @@ async function clearAllBookings() {
     await bookingRequest({ action: 'clear-all-bookings' }, { auth: true });
     bookings = [];
     searchError = '';
+    setBookingCalendarList([], sessionUserId);
     toast('All bookings cleared from your list. Search an ID to restore one while it is still upcoming.', { type: 'success', duration: 6000 });
   } catch (err) {
     toast((err && err.message) || 'Could not clear your bookings.', { type: 'warn' });
@@ -469,6 +507,7 @@ async function searchBooking() {
         bookings = sortBookingsByDate([...bookings, found]);
         toast('Booking restored to your list.', { type: 'success' });
       }
+      setBookingCalendarList(bookings, sessionUserId);
       searchQuery = '';
     } else {
       searchError = 'No booking found with that ID.';
@@ -629,10 +668,11 @@ function selectedPanelMarkup(session) {
     return `<div class="booking-empty-inline">${icon('clock')} Pick an open time to continue.</div>`;
   }
 
+  const when = formatSlotLocal(slot, { long: true });
   const summary = `<div class="booking-summary">
     <div><span>Host</span><strong>${esc((clientHost && clientHost.name) || 'Tempo host')}</strong></div>
-    <div><span>Date</span><strong>${esc(slot.client_date)}</strong></div>
-    <div><span>Time</span><strong>${esc(slot.client_time)}</strong></div>
+    <div><span>Date</span><strong>${esc(when.date)}</strong></div>
+    <div><span>Time</span><strong>${esc(when.range)}</strong></div>
   </div>`;
 
   if (!session || !session.user) {
@@ -679,12 +719,12 @@ function sharedMarkup(session, slug) {
   }
 
   const host = clientHost || { name: 'Tempo host', avatar_url: '', timezone: 'UTC' };
-  const selected = currentSlot();
   const slotButtons = slots.map((slot) => {
     const active = selectedStart != null && Number(slot.host_start_min) === Number(selectedStart);
+    const when = formatSlotLocal(slot);
     return `<button type="button" class="booking-slot ${active ? 'is-selected' : ''}" data-slot-start="${slot.host_start_min}">
-      <strong>${esc(slot.client_time)}</strong>
-      <span>${esc(slot.client_date)}</span>
+      <strong>${esc(when.time)}</strong>
+      <span>${esc(when.date)}</span>
     </button>`;
   }).join('');
 
@@ -700,7 +740,7 @@ function sharedMarkup(session, slug) {
     ${pageHead({
       eyebrow: 'Book a time',
       title: `Book with ${host.name || 'Tempo host'}`,
-      subtitle: `Times are shown in your time zone (${localTz}). Both sides must be signed in to confirm.`,
+      subtitle: 'Times are converted to your local time. Both sides must be signed in to confirm.',
       actions: session && session.user ? `<span class="booking-signed-in">${icon('check')} Signed in as ${esc(session.user.display_name || session.user.email || 'Tempo user')}</span>` : '',
     })}
     <div class="booking-grid booking-grid-client">
@@ -709,7 +749,7 @@ function sharedMarkup(session, slug) {
           ${avatarMarkup(host.avatar_url)}
           <div>
             <strong>${esc(host.name || 'Tempo host')}</strong>
-            <small>Host time zone: ${esc(host.timezone || 'UTC')}</small>
+            <small>Open times are shown in your local time.</small>
           </div>
         </div>
         <label class="field booking-date-field">
@@ -717,7 +757,7 @@ function sharedMarkup(session, slug) {
           <input class="input" type="date" data-booking-date value="${esc(dateValue)}" ${minDate ? `min="${esc(minDate)}"` : ''}>
         </label>
         <div class="field">
-          <span class="field-label">Open times in your time zone</span>
+          <span class="field-label">Open times in your local time</span>
           ${slotsHtml}
         </div>
         <p class="form-row-note">Slots already booked or blocked by the host's personal events are hidden.</p>
@@ -826,6 +866,7 @@ function mountShared(root, session, slug) {
       clearPending();
       clientKey = '';
       dashboardKey = '';
+      refreshBookingCalendar();
       toast('Booking confirmed', { type: 'success' });
     } catch (err) {
       confirmError = (err && err.message) || 'Could not confirm the booking. Try again.';

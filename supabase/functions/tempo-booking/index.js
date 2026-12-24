@@ -502,6 +502,27 @@ async function clearBooking(req, body) {
   return json({ ok: true, id: row.id });
 }
 
+async function clearAllBookings(req) {
+  const user = await requireUser(req);
+  if (!user) return fail('Log in to manage your bookings.', 401);
+  const uid = encodeURIComponent(user.id);
+  const [asHost, asClient] = await Promise.all([
+    sb(`/rest/v1/booking_reservations?host_id=eq.${uid}&host_cleared=eq.false`, {
+      method: 'PATCH',
+      body: { host_cleared: true },
+    }),
+    sb(`/rest/v1/booking_reservations?client_id=eq.${uid}&client_cleared=eq.false`, {
+      method: 'PATCH',
+      body: { client_cleared: true },
+    }),
+  ]);
+  if (!asHost.ok || !asClient.ok) {
+    console.error('booking clear all failed', asHost.status, JSON.stringify(asHost.data), asClient.status, JSON.stringify(asClient.data));
+    return fail('Could not clear your bookings. Try again.', 500);
+  }
+  return json({ ok: true });
+}
+
 async function searchBooking(req, body) {
   const user = await requireUser(req);
   if (!user) return fail('Log in to search your bookings.', 401);
@@ -728,6 +749,7 @@ Deno.serve(async (req) => {
     if (action === 'save-availability') return await saveAvailability(req, body);
     if (action === 'dashboard') return await dashboard(req);
     if (action === 'clear-booking') return await clearBooking(req, body);
+    if (action === 'clear-all-bookings') return await clearAllBookings(req);
     if (action === 'search-booking') return await searchBooking(req, body);
     if (action === 'reserve') return await reserve(req, body);
     return fail('This action is not available.', 410);

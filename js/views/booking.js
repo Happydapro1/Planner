@@ -26,6 +26,10 @@ let availability = null;
 let bookings = [];
 let form = { weekdays: [1, 2, 3, 4, 5], start_min: 540, end_min: 1020, slot_minutes: 30 };
 let saving = false;
+let clearingId = '';
+let searching = false;
+let searchQuery = '';
+let searchError = '';
 
 let clientKey = '';
 let clientLoading = false;
@@ -104,6 +108,23 @@ function avatarMarkup(url) {
   return `<span class="account-avatar account-avatar-lg booking-host-avatar">${AVATAR_ICON}</span>`;
 }
 
+function sortBookingsByDate(list) {
+  const now = Date.now();
+  const time = (b, field) => {
+    const value = new Date(b[field]).getTime();
+    return Number.isNaN(value) ? 0 : value;
+  };
+  return [...list].sort((a, b) => {
+    const aPast = time(a, 'ends_at') < now;
+    const bPast = time(b, 'ends_at') < now;
+    if (aPast !== bPast) return aPast ? 1 : -1;
+    if (!aPast) {
+      return time(a, 'starts_at') - time(b, 'starts_at') || Number(a.start_min || 0) - Number(b.start_min || 0);
+    }
+    return time(b, 'starts_at') - time(a, 'starts_at') || Number(b.start_min || 0) - Number(a.start_min || 0);
+  });
+}
+
 function formatBookingRange(booking) {
   const start = new Date(booking.starts_at);
   const end = new Date(booking.ends_at);
@@ -132,7 +153,7 @@ function ensureDashboard(userId, { force = false, resetForm = false } = {}) {
     .then((res) => {
       if (sessionUserId !== tokenUser) return;
       availability = res.availability || null;
-      bookings = Array.isArray(res.bookings) ? res.bookings : [];
+      bookings = sortBookingsByDate(Array.isArray(res.bookings) ? res.bookings : []);
       if (!hadRow || resetForm) resetFormFromAvailability(availability);
       dashboardKey = key;
     })
@@ -151,14 +172,15 @@ function bookingListMarkup(session) {
   if (!session || !session.user || !bookings.length) {
     return `<div class="booking-empty-inline">${icon('calendar')} No confirmed bookings yet. They appear here after a client confirms a slot.</div>`;
   }
-  const rows = [...bookings].sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
+  const rows = sortBookingsByDate(bookings);
   const upcoming = rows.filter((b) => new Date(b.ends_at).getTime() >= Date.now());
-  const past = rows.filter((b) => new Date(b.ends_at).getTime() < Date.now()).reverse();
+  const past = rows.filter((b) => new Date(b.ends_at).getTime() < Date.now());
   const item = (b) => {
     const isHost = String(b.host_id) === String(session.user.id);
     const other = isHost ? b.client : b.host;
     const range = formatBookingRange(b);
     const isPast = new Date(b.ends_at).getTime() < Date.now();
+    const isClearing = String(clearingId) === String(b.id);
     return `<div class="booking-item ${isPast ? 'is-past' : ''}">
       <div class="booking-item-main">
         <div class="booking-item-title">${esc((other && other.name) || 'Tempo user')}
@@ -167,9 +189,12 @@ function bookingListMarkup(session) {
         <div class="booking-item-meta">${esc(range.date)}${range.time ? ` · ${esc(range.time)}` : ''}</div>
         ${other && other.email ? `<div class="booking-item-sub">${esc(other.email)}</div>` : ''}
       </div>
-      <div class="booking-item-ref">
-        <span>${esc(b.ref || '')}</span>
-        <em>${isPast ? 'Past' : 'Confirmed'}</em>
+      <div class="booking-item-side">
+        <div class="booking-item-ref">
+          <span>${esc(b.ref || '')}</span>
+          <em>${isPast ? 'Past' : 'Confirmed'}</em>
+        </div>
+        <button type="button" class="btn btn-sm btn-ghost booking-clear-btn" data-clear-booking="${esc(b.id)}" ${isClearing ? 'disabled' : ''} title="Remove from your list. Search the booking ID to restore it while it is still upcoming.">${icon('x')} ${isClearing ? 'Clearing…' : 'Clear'}</button>
       </div>
     </div>`;
   };
@@ -188,7 +213,7 @@ function hostMarkup(session) {
       ${title}
       <div class="card empty-state booking-empty">
         ${icon('calendar')}
-        <h2>Log in to share booking times</h2>
+        <h2>Sign in to share booking times</h2>
         <p>Create an account or log in to set your weekly hours, generate your link and receive bookings.</p>
         <button type="button" class="btn btn-primary" data-booking-signin>${icon('logout')} Log in or sign up</button>
       </div>
@@ -278,6 +303,14 @@ function hostMarkup(session) {
           <h2>${icon('tasks')} Confirmed bookings</h2>
           <button type="button" class="btn btn-sm btn-ghost" data-refresh-bookings>${icon('reset')} Refresh</button>
         </div>
+        <form class="booking-search" id="booking-search-form" novalidate>
+          <div class="booking-search-row">
+            <input class="input" type="text" data-booking-search placeholder="Search booking ID (for example BK-72BDA436)" aria-label="Search booking by ID" value="${esc(searchQuery)}" autocomplete="off" spellcheck="false">
+            <button type="submit" class="btn" data-search-booking ${searching ? 'disabled' : ''}>${icon('search')} ${searching ? 'Searching…' : 'Search'}</button>
+          </div>
+          <p class="form-row-note">Cleared a booking by mistake? Search its ID to restore it while the booking date is still upcoming.</p>
+          ${searchError ? `<p class="form-error">${esc(searchError)}</p>` : ''}
+        </form>
         ${bookingListMarkup(session)}
       </div>
     </div>
@@ -375,6 +408,57 @@ async function copyLink(text, btn) {
   }
 }
 
+async function clearBooking(id) {
+  if (!id || clearingId) return;
+  clearingId = String(id);
+  refresh();
+  try {
+    await bookingRequest({ action: 'clear-booking', id: String(id) }, { auth: true });
+    bookings = bookings.filter((b) => String(b.id) !== String(id));
+    toast('Booking cleared from your list. Search its ID to restore it.', { type: 'success', duration: 5000 });
+  } catch (err) {
+    toast((err && err.message) || 'Could not clear this booking.', { type: 'warn' });
+  } finally {
+    clearingId = '';
+    dashboardKey = '';
+    refresh();
+  }
+}
+
+async function searchBooking() {
+  if (searching) return;
+  const query = searchQuery.trim();
+  if (!query) {
+    searchError = 'Enter a booking ID.';
+    refresh();
+    return;
+  }
+  searching = true;
+  searchError = '';
+  refresh();
+  try {
+    const res = await bookingRequest({ action: 'search-booking', id: query }, { auth: true });
+    const found = res.booking;
+    if (found) {
+      const exists = bookings.some((b) => String(b.id) === String(found.id));
+      if (exists) {
+        toast('This booking is already in your list.', { type: 'info' });
+      } else {
+        bookings = sortBookingsByDate([...bookings, found]);
+        toast('Booking restored to your list.', { type: 'success' });
+      }
+      searchQuery = '';
+    } else {
+      searchError = 'No booking found with that ID.';
+    }
+  } catch (err) {
+    searchError = (err && err.message) || 'Could not find that booking.';
+  } finally {
+    searching = false;
+    refresh();
+  }
+}
+
 function mountHost(root, session) {
   root.querySelector('[data-booking-signin]')?.addEventListener('click', () => {
     openAuthModal('login', '', 'Log in or create an account to share booking times.');
@@ -424,6 +508,17 @@ function mountHost(root, session) {
     if (!sessionUserId) return;
     ensureDashboard(sessionUserId, { force: true });
     refresh();
+  });
+  root.querySelector('[data-booking-search]')?.addEventListener('input', (e) => {
+    searchQuery = e.target.value;
+    if (searchError) searchError = '';
+  });
+  root.querySelector('#booking-search-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    searchBooking();
+  });
+  root.querySelectorAll('[data-clear-booking]').forEach((btn) => {
+    btn.addEventListener('click', () => clearBooking(btn.dataset.clearBooking));
   });
 }
 
@@ -502,6 +597,7 @@ function selectedPanelMarkup(session) {
       </div>
       <p class="form-row-note">${esc(mailNote)} Your booking is saved in your Bookings tab.</p>
       <button type="button" class="btn btn-primary btn-block" data-clear-confirm>${icon('calendar')} Book another time</button>
+      <button type="button" class="btn btn-ghost btn-block" data-return-dashboard>${icon('arrowRight')} Return to booking dashboard</button>
     </div>`;
   }
 
@@ -725,7 +821,22 @@ function mountShared(root, session, slug) {
   });
   root.querySelector('[data-clear-confirm]')?.addEventListener('click', () => {
     confirmed = null;
+    selectedStart = null;
+    confirmError = '';
     refresh();
+  });
+  root.querySelector('[data-return-dashboard]')?.addEventListener('click', () => {
+    confirmed = null;
+    selectedStart = null;
+    confirmError = '';
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('book');
+      window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
+    } catch {
+      /* ignore URL errors */
+    }
+    store.setUi({ view: 'booking', bookSlug: '' });
   });
 }
 
@@ -758,6 +869,10 @@ export function renderBooking(root, state) {
     dashboardError = '';
     availability = null;
     bookings = [];
+    clearingId = '';
+    searching = false;
+    searchQuery = '';
+    searchError = '';
     resetFormFromAvailability(null);
     clientKey = '';
     clientLoading = false;

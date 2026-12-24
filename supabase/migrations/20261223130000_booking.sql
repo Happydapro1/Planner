@@ -35,6 +35,11 @@ CREATE TABLE IF NOT EXISTS public.booking_reservations (
   CHECK (end_min > start_min)
 );
 
+ALTER TABLE public.booking_reservations ADD COLUMN IF NOT EXISTS host_cleared boolean NOT NULL DEFAULT false;
+ALTER TABLE public.booking_reservations ADD COLUMN IF NOT EXISTS client_cleared boolean NOT NULL DEFAULT false;
+ALTER TABLE public.booking_reservations ADD COLUMN IF NOT EXISTS booking_ref text
+  GENERATED ALWAYS AS ('BK-' || upper(substr(replace(id::text, '-', ''), 1, 8))) STORED;
+
 ALTER TABLE public.booking_reservations DROP CONSTRAINT IF EXISTS booking_reservations_no_overlap;
 ALTER TABLE public.booking_reservations
   ADD CONSTRAINT booking_reservations_no_overlap
@@ -43,6 +48,7 @@ ALTER TABLE public.booking_reservations
 
 CREATE INDEX IF NOT EXISTS booking_reservations_host_idx ON public.booking_reservations(host_id, host_date);
 CREATE INDEX IF NOT EXISTS booking_reservations_client_idx ON public.booking_reservations(client_id, starts_at);
+CREATE INDEX IF NOT EXISTS booking_reservations_booking_ref_idx ON public.booking_reservations(booking_ref);
 
 ALTER TABLE public.booking_availability ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.booking_reservations ENABLE ROW LEVEL SECURITY;

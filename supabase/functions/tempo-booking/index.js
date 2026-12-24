@@ -221,6 +221,33 @@ function bookingRef(id) {
   const clean = String(id || '').replace(/-/g, '').toUpperCase();
   return `BK-${clean.slice(0, 8) || 'BOOKING'}`;
 }
+function normalizeBookingId(value) {
+  const text = String(value || '').trim();
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text)) {
+    return { column: 'id', value: text.toLowerCase() };
+  }
+  const compact = text
+    .toUpperCase()
+    .replace(/\s+/g, '')
+    .replace(/^BK[-_]?/, '')
+    .replace(/[^A-F0-9]/g, '');
+  if (/^[A-F0-9]{8}$/.test(compact)) return { column: 'booking_ref', value: `BK-${compact}` };
+  return null;
+}
+async function findBookingForUser(value, userId) {
+  const normalized = normalizeBookingId(value);
+  if (!normalized) return null;
+  const res = await sb(`/rest/v1/booking_reservations?select=*&${normalized.column}=eq.${encodeURIComponent(normalized.value)}&limit=1`);
+  if (!res.ok || !Array.isArray(res.data)) return null;
+  const row = res.data[0] || null;
+  if (!row) return null;
+  if (String(row.host_id) !== String(userId) && String(row.client_id) !== String(userId)) return null;
+  return row;
+}
+function isExpiredBooking(row) {
+  const endsAt = new Date(row && row.ends_at).getTime();
+  return !Number.isFinite(endsAt) || endsAt <= Date.now();
+}
 
 /* --------------------------------------------------------- availability */
 
@@ -445,11 +472,57 @@ async function dashboard(req) {
   const uid = encodeURIComponent(user.id);
   const [availRes, bookingsRes] = await Promise.all([
     sb(`/rest/v1/booking_availability?select=*&host_id=eq.${uid}&limit=1`),
-    sb(`/rest/v1/booking_reservations?select=*&or=(host_id.eq.${uid},client_id.eq.${uid})&order=starts_at.asc&limit=100`),
+    sb(`/rest/v1/booking_reservations?select=*&or=(host_id.eq.${uid},client_id.eq.${uid})&order=starts_at.asc&limit=500`),
   ]);
   const availability = availRes.ok && Array.isArray(availRes.data) ? availRes.data[0] || null : null;
-  const bookings = bookingsRes.ok ? await enrichBookings(bookingsRes.data) : [];
+  const visibleRows = bookingsRes.ok && Array.isArray(bookingsRes.data)
+    ? bookingsRes.data.filter((row) => {
+        const isHost = String(row.host_id) === String(user.id);
+        return !(isHost ? row.host_cleared : row.client_cleared);
+      })
+    : [];
+  const bookings = await enrichBookings(visibleRows);
   return json({ ok: true, availability, bookings });
+}
+
+async function clearBooking(req, body) {
+  const user = await requireUser(req);
+  if (!user) return fail('Log in to manage your bookings.', 401);
+  const row = await findBookingForUser(body?.id, user.id);
+  if (!row) return fail('No booking found with that ID.', 404);
+  const isHost = String(row.host_id) === String(user.id);
+  const updated = await sb(`/rest/v1/booking_reservations?id=eq.${encodeURIComponent(row.id)}`, {
+    method: 'PATCH',
+    body: isHost ? { host_cleared: true } : { client_cleared: true },
+  });
+  if (!updated.ok) {
+    console.error('booking clear failed', updated.status, JSON.stringify(updated.data));
+    return fail('Could not clear this booking. Try again.', 500);
+  }
+  return json({ ok: true, id: row.id });
+}
+
+async function searchBooking(req, body) {
+  const user = await requireUser(req);
+  if (!user) return fail('Log in to search your bookings.', 401);
+  const row = await findBookingForUser(body?.id, user.id);
+  if (!row) return fail('No booking found with that ID.', 404);
+  if (isExpiredBooking(row)) {
+    return fail('This booking has expired. Only upcoming bookings can be restored.', 410);
+  }
+  const isHost = String(row.host_id) === String(user.id);
+  const updated = await sb(`/rest/v1/booking_reservations?id=eq.${encodeURIComponent(row.id)}`, {
+    method: 'PATCH',
+    prefer: 'return=representation',
+    body: isHost ? { host_cleared: false } : { client_cleared: false },
+  });
+  if (!updated.ok) {
+    console.error('booking restore failed', updated.status, JSON.stringify(updated.data));
+    return fail('Could not restore this booking. Try again.', 500);
+  }
+  const saved = Array.isArray(updated.data) ? updated.data[0] : (updated.data || row);
+  const [booking] = await enrichBookings([saved]);
+  return json({ ok: true, booking: booking || null });
 }
 
 /* ----------------------------------------------------------------- emails */
@@ -654,6 +727,8 @@ Deno.serve(async (req) => {
     if (action === 'availability') return await availability(req, body);
     if (action === 'save-availability') return await saveAvailability(req, body);
     if (action === 'dashboard') return await dashboard(req);
+    if (action === 'clear-booking') return await clearBooking(req, body);
+    if (action === 'search-booking') return await searchBooking(req, body);
     if (action === 'reserve') return await reserve(req, body);
     return fail('This action is not available.', 410);
   } catch (err) {

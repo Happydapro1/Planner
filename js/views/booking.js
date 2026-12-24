@@ -326,12 +326,12 @@ function hostMarkup(session) {
       <div class="card booking-card">
         <div class="card-head"><h2>${icon('external')} Your booking link</h2></div>
         ${hasLink
-          ? `<p class="settings-note">Share this link with clients. They must log in or create an account before they confirm a slot.</p>
+          ? `<p class="settings-note">Share this link with clients. They must log in or create an account before they confirm a slot. The link never expires. When you update your availability, this same link shows the new times.</p>
              <div class="booking-link-row">
-               <input class="input" type="text" readonly value="${esc(url)}" data-booking-link aria-label="Booking link">
+               <input class="input booking-link-value" type="text" readonly tabindex="-1" value="${esc(url)}" data-booking-link aria-label="Booking link (read only)">
                <button type="button" class="btn btn-primary booking-copy-btn" data-copy-link>${icon('copy')} Copy link</button>
              </div>`
-          : `<p class="settings-note">Save your availability and generate one unique link for your account. Tempo copies the link to your clipboard.</p>
+          : `<p class="settings-note">Save your availability and generate one unique link for your account. Tempo copies the link to your clipboard. The link never expires and updates when you change your availability.</p>
              <button type="button" class="btn btn-primary booking-copy-btn" data-generate-link ${saving ? 'disabled' : ''}>${icon('copy')} Generate & copy booking link</button>`}
       </div>
 

@@ -49,6 +49,7 @@ const APP_ORIGIN = (() => {
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SLUG_RE = /^[a-z0-9-]{2,64}$/;
 const SLOT_OPTIONS = [15, 30, 45, 60, 90, 120];
+const EXPIRE_AFTER_MS = 24 * 60 * 60 * 1000;
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -191,7 +192,7 @@ function formatTimeInZone(date, timeZone) {
   const tz = validTimeZone(timeZone) || 'UTC';
   try {
     return new Intl.DateTimeFormat('en-US', {
-      timeZone: tz, hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+      timeZone: tz, hour: 'numeric', minute: '2-digit',
     }).format(date);
   } catch {
     return date.toISOString().slice(11, 16);
@@ -248,6 +249,14 @@ function isExpiredBooking(row) {
   const endsAt = new Date(row && row.ends_at).getTime();
   return !Number.isFinite(endsAt) || endsAt <= Date.now();
 }
+function expirationCutoffIso() {
+  return new Date(Date.now() - EXPIRE_AFTER_MS).toISOString();
+}
+async function purgeExpiredBookings() {
+  const cutoff = encodeURIComponent(expirationCutoffIso());
+  const res = await sb(`/rest/v1/booking_reservations?ends_at=lt.${cutoff}`, { method: 'DELETE' });
+  if (!res.ok) console.error('booking cleanup failed', res.status, JSON.stringify(res.data));
+}
 
 /* --------------------------------------------------------- availability */
 
@@ -295,6 +304,7 @@ async function findAvailability(slug) {
 async function availability(req, body) {
   const row = await findAvailability(body?.slug);
   if (!row) return fail('This booking link is not valid.', 404);
+  await purgeExpiredBookings();
   const host = await getProfile(row.host_id);
   const hostTz = validTimeZone(row.timezone) || 'UTC';
   const clientTz = validTimeZone(body?.tz) || 'UTC';
@@ -469,6 +479,8 @@ async function enrichBookings(rows) {
 async function dashboard(req) {
   const user = await requireUser(req);
   if (!user) return fail('Log in to view your bookings.', 401);
+  await purgeExpiredBookings();
+  const cutoff = Date.now() - EXPIRE_AFTER_MS;
   const uid = encodeURIComponent(user.id);
   const [availRes, bookingsRes] = await Promise.all([
     sb(`/rest/v1/booking_availability?select=*&host_id=eq.${uid}&limit=1`),
@@ -478,6 +490,8 @@ async function dashboard(req) {
   const visibleRows = bookingsRes.ok && Array.isArray(bookingsRes.data)
     ? bookingsRes.data.filter((row) => {
         const isHost = String(row.host_id) === String(user.id);
+        const endsAt = new Date(row.ends_at).getTime();
+        if (Number.isFinite(endsAt) && endsAt < cutoff) return false;
         return !(isHost ? row.host_cleared : row.client_cleared);
       })
     : [];
@@ -529,6 +543,11 @@ async function searchBooking(req, body) {
   const row = await findBookingForUser(body?.id, user.id);
   if (!row) return fail('No booking found with that ID.', 404);
   if (isExpiredBooking(row)) {
+    const endsAt = new Date(row.ends_at).getTime();
+    if (!Number.isFinite(endsAt) || endsAt <= Date.now() - EXPIRE_AFTER_MS) {
+      await sb(`/rest/v1/booking_reservations?id=eq.${encodeURIComponent(row.id)}`, { method: 'DELETE' });
+      return fail('No booking found with that ID.', 404);
+    }
     return fail('This booking has expired. Only upcoming bookings can be restored.', 410);
   }
   const isHost = String(row.host_id) === String(user.id);
@@ -635,6 +654,7 @@ async function sendBookingEmails({ reservation, hostProfile, clientProfile, star
 async function reserve(req, body) {
   const user = await requireUser(req);
   if (!user) return fail('Log in to confirm this booking.', 401);
+  await purgeExpiredBookings();
   const availabilityRow = await findAvailability(body?.slug);
   if (!availabilityRow) return fail('This booking link is not valid.', 404);
   if (String(availabilityRow.host_id) === String(user.id)) {

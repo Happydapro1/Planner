@@ -1,6 +1,6 @@
 /* Tempo service worker — network-first with an offline fallback cache. */
 
-const CACHE = 'tempo-shell-v24';
+const CACHE = 'tempo-shell-v25';
 const SHELL = ['./', './index.html'];
 
 self.addEventListener('install', (event) => {

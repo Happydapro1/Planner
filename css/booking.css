@@ -25,7 +25,12 @@
 .booking-card-wide { grid-column: 1 / -1; }
 .booking-card .card-head { margin-bottom: 12px; }
 .booking-card .form-row-note { margin-top: 2px; }
-.booking-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.booking-card > .settings-note { margin-bottom: 0; line-height: 1.55; }
+.booking-card > .settings-note + .btn { margin-top: 13px; }
+.booking-card > .settings-note + .booking-link-row { margin-top: 13px; }
+.booking-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.booking-card-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.booking-clear-all-btn:hover { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
 .booking-search {
   display: flex;
   flex-direction: column;
@@ -96,7 +101,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 13px;
 }
 .booking-link-row .input {
   flex: 1;

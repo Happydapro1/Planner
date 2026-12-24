@@ -6,6 +6,7 @@ import { openEventModal } from '../event-modal.js?v=13';
 import { getSession } from '../auth.js?v=10';
 import { openTaskModal } from '../task-modal.js?v=3';
 import { scheduleTask } from '../schedule.js?v=3';
+import { bookingInstancesForDate } from '../booking-calendar.js?v=1';
 import {
   uid, dateKey, parseKey, addDays, startOfWeek, timeLabel, durationLabel, esc, formatRange,
   isToday, clamp, snapMinutes, greeting, formatLongDate, DAY_SHORT, DAY_NAMES,
@@ -22,6 +23,19 @@ let dragTaskId = null;
 let suppressClickUntil = 0;
 
 const DEFAULT_TITLE = document.title;
+
+function instancesOnDate(state, date) {
+  const own = store.instancesForDate(state, date);
+  const booked = bookingInstancesForDate(date);
+  if (!booked.length) return own;
+  return [...own, ...booked].sort((a, b) => a.start - b.start || a.end - b.end);
+}
+
+function instancesMap(state, dates) {
+  const map = {};
+  for (const d of dates) map[dateKey(d)] = instancesOnDate(state, d);
+  return map;
+}
 
 function printTitle(state) {
   const dates = store.displayedDates(state);
@@ -115,18 +129,26 @@ function eventMarkup(inst, settings) {
   const { top, height } = positions(inst.start, inst.end, settings);
   const width = 100 / inst.cols;
   const left = inst.col * width;
-  const color = store.catColor(inst.event.catId);
+  const isBooking = !!inst.event.bookingId;
+  const color = isBooking ? '#0ea5e9' : store.catColor(inst.event.catId);
   const minutes = inst.end - inst.start;
   const sizeClass = minutes <= 30 ? 'is-tiny' : minutes <= 45 ? 'is-short' : '';
   const category = store.categoryById(inst.event.catId);
-  const linked = inst.event.taskId ? `<span class="ev-task" title="Linked task">${icon('tasks')}</span>` : '';
-  const repeat = inst.event.repeat === 'weekly'
-    ? '<span class="ev-repeat" title="Repeats weekly">↻</span>'
-    : inst.event.repeat === 'daily'
-      ? '<span class="ev-repeat" title="Repeats daily">↻</span>'
+  const linked = !isBooking && inst.event.taskId ? `<span class="ev-task" title="Linked task">${icon('tasks')}</span>` : '';
+  const repeat = isBooking
+    ? ''
+    : inst.event.repeat === 'weekly'
+      ? '<span class="ev-repeat" title="Repeats weekly">↻</span>'
+      : inst.event.repeat === 'daily'
+        ? '<span class="ev-repeat" title="Repeats daily">↻</span>'
+        : '';
+  const meta = isBooking
+    ? `Booking · ${inst.event.bookingRole === 'host' ? 'you host' : 'you attend'} · ${durationLabel(minutes)}`
+    : category
+      ? `${esc(category.name)} · ${durationLabel(minutes)}`
       : '';
   return `
-    <div class="ev ${sizeClass}" data-inst="${esc(inst.key)}" data-eid="${esc(inst.id)}"
+    <div class="ev ${sizeClass} ${isBooking ? 'ev-booking' : ''}" data-inst="${esc(inst.key)}" data-eid="${esc(inst.id)}"
       style="top:${top};height:${height};left:calc(${left}% + 3px);width:calc(${width}% - 6px);--cat:${color}"
       role="button" tabindex="0" aria-label="${esc(inst.event.title)}, ${timeLabel(inst.start, settings.hour24)} to ${timeLabel(inst.end, settings.hour24)}">
       <div class="ev-bar"></div>
@@ -137,7 +159,7 @@ function eventMarkup(inst, settings) {
         </div>
         <div class="ev-title">${esc(inst.event.title)}</div>
         ${inst.event.location ? `<div class="ev-loc">${icon('mapPin')}<span>${esc(inst.event.location)}</span></div>` : ''}
-        ${category ? `<div class="ev-cat">${esc(category.name)} · ${durationLabel(minutes)}</div>` : ''}
+        ${meta ? `<div class="ev-cat">${meta}</div>` : ''}
       </div>
       <div class="ev-resize" data-resize aria-hidden="true"></div>
     </div>`;
@@ -183,7 +205,7 @@ function trayMarkup(state) {
 
 function agendaMarkup(state, dates) {
   const hour24 = state.settings.hour24;
-  const map = store.weekInstancesMap(state, dates);
+  const map = instancesMap(state, dates);
   const dueByDay = new Map();
   for (const t of state.tasks) {
     if (!t.due || t.done) continue;
@@ -209,13 +231,17 @@ function agendaMarkup(state, dates) {
               ? instances
                 .map((inst) => {
                   const cat = store.categoryById(inst.event.catId);
+                  const isBooking = !!inst.event.bookingId;
+                  const sub = isBooking
+                    ? `Booking · ${inst.event.bookingRole === 'host' ? 'you host' : 'you attend'}`
+                    : `${cat ? esc(cat.name) : 'No category'}${inst.event.location ? ` · ${esc(inst.event.location)}` : ''}`;
                   return `
-                    <button type="button" class="agenda-item" data-edit-inst="${inst.key}">
+                    <button type="button" class="agenda-item ${isBooking ? 'agenda-booking' : ''}" ${isBooking ? 'data-booking-open' : `data-edit-inst="${inst.key}"`}>
                       <span class="agenda-time">${timeLabel(inst.start, hour24)}<small>${timeLabel(inst.end, hour24)}</small></span>
-                      <span class="agenda-dot" style="--cat:${store.catColor(inst.event.catId)}"></span>
+                      <span class="agenda-dot" style="--cat:${isBooking ? '#0ea5e9' : store.catColor(inst.event.catId)}"></span>
                       <span class="agenda-body">
                         <span class="agenda-title">${esc(inst.event.title)}</span>
-                        <span class="agenda-sub">${cat ? esc(cat.name) : 'No category'}${inst.event.location ? ` · ${esc(inst.event.location)}` : ''}</span>
+                        <span class="agenda-sub">${sub}</span>
                       </span>
                     </button>`;
                 })
@@ -237,7 +263,7 @@ export function renderWeek(root, state) {
   const isDay = state.ui.view === 'day';
   const isAgenda = state.ui.view === 'agenda';
   const dates = store.displayedDates(state);
-  const map = store.weekInstancesMap(state, dates);
+  const map = instancesMap(state, dates);
   const visible = (list) => list.filter((i) => !state.ui.hiddenCats.includes(i.event.catId));
   const totalMin = dates.reduce((sum, d) => sum + store.scheduledMinutes(visible(map[dateKey(d)])), 0);
   const totalBlocks = dates.reduce((sum, d) => sum + visible(map[dateKey(d)]).length, 0);
@@ -501,6 +527,9 @@ function mount(root, state, dates) {
       if (task) openTaskModal({ task });
     });
   });
+  root.querySelectorAll('[data-booking-open]').forEach((btn) => {
+    btn.addEventListener('click', () => store.setUi({ view: 'booking', bookSlug: '' }));
+  });
 
   // Task tray
   root.querySelectorAll('.tray-task').forEach((el) => {
@@ -555,6 +584,11 @@ function mount(root, state, dates) {
   // Click empty slot → new event
   gridBody.addEventListener('click', (e) => {
     if (Date.now() < suppressClickUntil) return;
+    if (e.target.closest('.ev-booking')) {
+      e.preventDefault();
+      store.setUi({ view: 'booking', bookSlug: '' });
+      return;
+    }
     if (e.target.closest('.ev') || e.target.closest('.now-line')) return;
     const col = e.target.closest('.day-col');
     if (!col) return;
@@ -577,7 +611,7 @@ function mount(root, state, dates) {
     const evEl = e.target.closest('.ev');
     if (!evEl) return;
     const inst = instByKey.get(evEl.dataset.inst);
-    if (!inst) return;
+    if (!inst || inst.event.bookingId) return;
     const rect = evEl.getBoundingClientRect();
     const resize = !!e.target.closest('[data-resize]');
     const grab = rect.height
@@ -609,7 +643,6 @@ function mount(root, state, dates) {
     setPreview(getPreview(root, col), start, end, s);
   });
   gridBody.addEventListener('dragleave', (e) => {
-    if (!dragTaskId) return;
     const col = e.target.closest('.day-col');
     if (col && !col.contains(e.relatedTarget)) {
       col.classList.remove('is-drop-target');

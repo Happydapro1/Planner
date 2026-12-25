@@ -540,29 +540,126 @@ async function clearAllBookings(req) {
 async function searchBooking(req, body) {
   const user = await requireUser(req);
   if (!user) return fail('Log in to search your bookings.', 401);
-  const row = await findBookingForUser(body?.id, user.id);
-  if (!row) return fail('No booking found with that ID.', 404);
-  if (isExpiredBooking(row)) {
-    const endsAt = new Date(row.ends_at).getTime();
-    if (!Number.isFinite(endsAt) || endsAt <= Date.now() - EXPIRE_AFTER_MS) {
-      await sb(`/rest/v1/booking_reservations?id=eq.${encodeURIComponent(row.id)}`, { method: 'DELETE' });
-      return fail('No booking found with that ID.', 404);
+  await purgeExpiredBookings();
+  const rawQuery = String(body?.query ?? body?.id ?? '').trim();
+  const requestedMode = String(body?.mode || '').trim().toLowerCase();
+  const mode = ['id', 'email', 'date'].includes(requestedMode)
+    ? requestedMode
+    : (rawQuery.includes('@') ? 'email' : (parseDateKey(rawQuery) ? 'date' : 'id'));
+  if (!rawQuery) {
+    if (mode === 'email') return fail('Enter an email address.', 400);
+    if (mode === 'date') return fail('Choose a date.', 400);
+    return fail('Enter a booking ID.', 400);
+  }
+  if (mode === 'id') {
+    const row = await findBookingForUser(rawQuery, user.id);
+    if (!row) return fail('No booking found with that ID.', 404);
+    if (isExpiredBooking(row)) {
+      const endsAt = new Date(row.ends_at).getTime();
+      if (!Number.isFinite(endsAt) || endsAt <= Date.now() - EXPIRE_AFTER_MS) {
+        await sb(`/rest/v1/booking_reservations?id=eq.${encodeURIComponent(row.id)}`, { method: 'DELETE' });
+        return fail('No booking found with that ID.', 404);
+      }
+      return fail('This booking has expired. Only upcoming bookings can be restored.', 410);
     }
+    const isHost = String(row.host_id) === String(user.id);
+    const updated = await sb(`/rest/v1/booking_reservations?id=eq.${encodeURIComponent(row.id)}`, {
+      method: 'PATCH',
+      prefer: 'return=representation',
+      body: isHost ? { host_cleared: false } : { client_cleared: false },
+    });
+    if (!updated.ok) {
+      console.error('booking restore failed', updated.status, JSON.stringify(updated.data));
+      return fail('Could not restore this booking. Try again.', 500);
+    }
+    const saved = Array.isArray(updated.data) ? updated.data[0] : (updated.data || row);
+    const [booking] = await enrichBookings([saved]);
+    return json({ ok: true, booking: booking || null, bookings: booking ? [booking] : [] });
+  }
+
+  let emailNeedle = '';
+  let dateKey = '';
+  if (mode === 'email') {
+    if (!/^[^\s@]+@[^\s@]+$/.test(rawQuery)) return fail('Enter a valid email address.', 400);
+    emailNeedle = rawQuery.toLowerCase();
+  } else {
+    dateKey = parseDateKey(rawQuery);
+    if (!dateKey) return fail('Choose a valid date.', 400);
+  }
+
+  const uid = encodeURIComponent(user.id);
+  const res = await sb(`/rest/v1/booking_reservations?select=*&or=(host_id.eq.${uid},client_id.eq.${uid})&order=starts_at.asc&limit=500`);
+  if (!res.ok || !Array.isArray(res.data)) {
+    console.error('booking search failed', res.status, JSON.stringify(res.data));
+    return fail('Could not search your bookings. Try again.', 500);
+  }
+  const cutoff = Date.now() - EXPIRE_AFTER_MS;
+  const rows = res.data.filter((row) => {
+    const endsAt = new Date(row.ends_at).getTime();
+    return Number.isFinite(endsAt) && endsAt >= cutoff;
+  });
+  if (!rows.length) {
+    return fail(mode === 'email' ? 'No booking found with that email address.' : 'No booking found on that date.', 404);
+  }
+  const enriched = await enrichBookings(rows);
+  const requestTz = validTimeZone(body?.tz);
+  const matched = [];
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i];
+    const booking = enriched[i];
+    let isMatch = false;
+    if (mode === 'email') {
+      const emails = [booking?.host?.email, booking?.client?.email];
+      isMatch = emails.some((email) => String(email || '').toLowerCase().includes(emailNeedle));
+    } else {
+      const shownTz = requestTz || validTimeZone(row.host_timezone) || 'UTC';
+      isMatch = localDateKey(new Date(row.starts_at), shownTz) === dateKey;
+    }
+    if (isMatch) matched.push({ row, booking });
+  }
+  if (!matched.length) {
+    return fail(mode === 'email' ? 'No booking found with that email address.' : 'No booking found on that date.', 404);
+  }
+
+  const now = Date.now();
+  const hostRestoreIds = [];
+  const clientRestoreIds = [];
+  for (const { row } of matched) {
+    const endsAt = new Date(row.ends_at).getTime();
+    if (Number.isFinite(endsAt) && endsAt <= now) continue;
+    if (String(row.host_id) === String(user.id) && row.host_cleared) hostRestoreIds.push(row.id);
+    if (String(row.client_id) === String(user.id) && row.client_cleared) clientRestoreIds.push(row.id);
+  }
+  const restoreJobs = [];
+  if (hostRestoreIds.length) {
+    restoreJobs.push(sb(`/rest/v1/booking_reservations?id=in.(${hostRestoreIds.map(encodeURIComponent).join(',')})`, {
+      method: 'PATCH',
+      body: { host_cleared: false },
+    }));
+  }
+  if (clientRestoreIds.length) {
+    restoreJobs.push(sb(`/rest/v1/booking_reservations?id=in.(${clientRestoreIds.map(encodeURIComponent).join(',')})`, {
+      method: 'PATCH',
+      body: { client_cleared: false },
+    }));
+  }
+  if (restoreJobs.length) {
+    const restoredRes = await Promise.all(restoreJobs);
+    if (restoredRes.some((r) => !r.ok)) {
+      console.error('booking search restore failed', restoredRes.map((r) => `${r.status} ${JSON.stringify(r.data)}`).join(' | '));
+      return fail('Could not restore matching bookings. Try again.', 500);
+    }
+  }
+  const visible = matched.filter(({ row }) => {
+    const endsAt = new Date(row.ends_at).getTime();
+    if (!Number.isFinite(endsAt) || endsAt > now) return true;
+    const isHost = String(row.host_id) === String(user.id);
+    return !(isHost ? row.host_cleared : row.client_cleared);
+  });
+  if (!visible.length) {
     return fail('This booking has expired. Only upcoming bookings can be restored.', 410);
   }
-  const isHost = String(row.host_id) === String(user.id);
-  const updated = await sb(`/rest/v1/booking_reservations?id=eq.${encodeURIComponent(row.id)}`, {
-    method: 'PATCH',
-    prefer: 'return=representation',
-    body: isHost ? { host_cleared: false } : { client_cleared: false },
-  });
-  if (!updated.ok) {
-    console.error('booking restore failed', updated.status, JSON.stringify(updated.data));
-    return fail('Could not restore this booking. Try again.', 500);
-  }
-  const saved = Array.isArray(updated.data) ? updated.data[0] : (updated.data || row);
-  const [booking] = await enrichBookings([saved]);
-  return json({ ok: true, booking: booking || null });
+  return json({ ok: true, bookings: visible.map((item) => item.booking) });
 }
 
 /* ----------------------------------------------------------------- emails */

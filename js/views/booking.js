@@ -30,6 +30,7 @@ let saving = false;
 let clearingId = '';
 let clearingAll = false;
 let searching = false;
+let searchMode = 'id';
 let searchQuery = '';
 let searchError = '';
 
@@ -216,7 +217,7 @@ function bookingListMarkup(session) {
     const isClearing = String(clearingId) === String(b.id);
     const clearTitle = isExpired
       ? 'Remove this expired booking from your list.'
-      : 'Remove from your list. Search the booking ID to restore it while it is still upcoming.';
+      : 'Remove from your list. Search by ID, email address or date to restore it while it is still upcoming.';
     return `<div class="booking-item ${isExpired ? 'is-expired' : ''}">
       <div class="booking-item-main">
         <div class="booking-item-title">${esc((other && other.name) || 'Tempo user')}
@@ -285,6 +286,9 @@ function hostMarkup(session) {
   const slotOptions = [15, 30, 45, 60, 90, 120]
     .map((m) => `<option value="${m}" ${Number(form.slot_minutes) === m ? 'selected' : ''}>${m} minutes</option>`)
     .join('');
+  const searchType = searchMode === 'email' ? 'email' : searchMode === 'date' ? 'date' : 'text';
+  const searchPlaceholder = searchMode === 'email' ? 'name@example.com' : searchMode === 'date' ? '' : 'Booking ID (for example BK-72BDA436)';
+  const searchLabel = searchMode === 'email' ? 'Email address' : searchMode === 'date' ? 'Booking date' : 'Booking ID';
 
   return `<section class="page page-booking">
     ${title}
@@ -339,16 +343,21 @@ function hostMarkup(session) {
         <div class="card-head booking-card-head">
           <h2>${icon('tasks')} Confirmed bookings</h2>
           <div class="booking-card-actions">
-            <button type="button" class="btn btn-sm btn-ghost booking-clear-all-btn" data-clear-all-bookings ${clearingAll || !hasVisibleBookings ? 'disabled' : ''} title="Remove all bookings from your list. Search a booking ID to restore one while it is still upcoming.">${icon('trash')} ${clearingAll ? 'Clearing…' : 'Clear all'}</button>
+            <button type="button" class="btn btn-sm btn-ghost booking-clear-all-btn" data-clear-all-bookings ${clearingAll || !hasVisibleBookings ? 'disabled' : ''} title="Remove all bookings from your list. Search by ID, email address or date to restore one while it is still upcoming.">${icon('trash')} ${clearingAll ? 'Clearing…' : 'Clear all'}</button>
             <button type="button" class="btn btn-sm btn-ghost" data-refresh-bookings>${icon('reset')} Refresh</button>
           </div>
         </div>
         <form class="booking-search" id="booking-search-form" novalidate>
           <div class="booking-search-row">
-            <input class="input" type="text" data-booking-search placeholder="Search booking ID (for example BK-72BDA436)" aria-label="Search booking by ID" value="${esc(searchQuery)}" autocomplete="off" spellcheck="false">
+            <select class="select booking-search-mode" data-booking-search-mode aria-label="Search bookings by">
+              <option value="id" ${searchMode === 'id' ? 'selected' : ''}>Booking ID</option>
+              <option value="email" ${searchMode === 'email' ? 'selected' : ''}>Email address</option>
+              <option value="date" ${searchMode === 'date' ? 'selected' : ''}>Date</option>
+            </select>
+            <input class="input" type="${searchType}" data-booking-search placeholder="${esc(searchPlaceholder)}" aria-label="${searchLabel}" value="${esc(searchQuery)}" autocomplete="off" spellcheck="false">
             <button type="submit" class="btn" data-search-booking ${searching ? 'disabled' : ''}>${icon('search')} ${searching ? 'Searching…' : 'Search'}</button>
           </div>
-          <p class="form-row-note">Cleared a booking by mistake? Search its ID to restore it while the booking date is still upcoming.</p>
+          <p class="form-row-note">Search by booking ID, email address or date. Cleared a booking by mistake? Search it to restore it while the booking date is still upcoming.</p>
           ${searchError ? `<p class="form-error">${esc(searchError)}</p>` : ''}
         </form>
         ${bookingListMarkup(session)}
@@ -456,7 +465,7 @@ async function clearBooking(id) {
     await bookingRequest({ action: 'clear-booking', id: String(id) }, { auth: true });
     bookings = bookings.filter((b) => String(b.id) !== String(id));
     setBookingCalendarList(bookings, sessionUserId);
-    toast('Booking cleared from your list. Search its ID to restore it.', { type: 'success', duration: 5000 });
+    toast('Booking cleared from your list. Search by ID, email address or date to restore it.', { type: 'success', duration: 5000 });
   } catch (err) {
     toast((err && err.message) || 'Could not clear this booking.', { type: 'warn' });
   } finally {
@@ -475,7 +484,7 @@ async function clearAllBookings() {
     bookings = [];
     searchError = '';
     setBookingCalendarList([], sessionUserId);
-    toast('All bookings cleared from your list. Search an ID to restore one while it is still upcoming.', { type: 'success', duration: 6000 });
+    toast('All bookings cleared from your list. Search by ID, email address or date to restore one while it is still upcoming.', { type: 'success', duration: 6000 });
   } catch (err) {
     toast((err && err.message) || 'Could not clear your bookings.', { type: 'warn' });
   } finally {
@@ -489,7 +498,12 @@ async function searchBooking() {
   if (searching) return;
   const query = searchQuery.trim();
   if (!query) {
-    searchError = 'Enter a booking ID.';
+    searchError = searchMode === 'email' ? 'Enter an email address.' : searchMode === 'date' ? 'Choose a date.' : 'Enter a booking ID.';
+    refresh();
+    return;
+  }
+  if (searchMode === 'email' && !/^[^\s@]+@[^\s@]+$/.test(query)) {
+    searchError = 'Enter a valid email address.';
     refresh();
     return;
   }
@@ -497,20 +511,40 @@ async function searchBooking() {
   searchError = '';
   refresh();
   try {
-    const res = await bookingRequest({ action: 'search-booking', id: query }, { auth: true });
-    const found = res.booking;
-    if (found) {
-      const exists = bookings.some((b) => String(b.id) === String(found.id));
-      if (exists) {
-        toast('This booking is already in your list.', { type: 'info' });
-      } else {
-        bookings = sortBookingsByDate([...bookings, found]);
-        toast('Booking restored to your list.', { type: 'success' });
+    const res = await bookingRequest({
+      action: 'search-booking',
+      query,
+      mode: searchMode,
+      id: searchMode === 'id' ? query : undefined,
+      tz: localTz,
+    }, { auth: true });
+    const foundList = Array.isArray(res.bookings) ? res.bookings : (res.booking ? [res.booking] : []);
+    if (!foundList.length) {
+      searchError = searchMode === 'email'
+        ? 'No booking found with that email address.'
+        : searchMode === 'date'
+          ? 'No booking found on that date.'
+          : 'No booking found with that ID.';
+    } else {
+      let restoredCount = 0;
+      for (const found of foundList) {
+        const exists = bookings.some((b) => String(b.id) === String(found.id));
+        if (!exists) {
+          bookings = sortBookingsByDate([...bookings, found]);
+          restoredCount += 1;
+        }
       }
       setBookingCalendarList(bookings, sessionUserId);
+      if (restoredCount > 0) {
+        const label = restoredCount === 1 ? 'booking' : 'bookings';
+        toast(searchMode === 'id' ? 'Booking restored to your list.' : `${restoredCount} ${label} restored to your list.`, { type: 'success' });
+      } else if (searchMode === 'id') {
+        toast('This booking is already in your list.', { type: 'info' });
+      } else {
+        const label = foundList.length === 1 ? 'booking' : 'bookings';
+        toast(`Found ${foundList.length} matching ${label} in your list.`, { type: 'info' });
+      }
       searchQuery = '';
-    } else {
-      searchError = 'No booking found with that ID.';
     }
   } catch (err) {
     searchError = (err && err.message) || 'Could not find that booking.';
@@ -568,6 +602,13 @@ function mountHost(root, session) {
   root.querySelector('[data-refresh-bookings]')?.addEventListener('click', () => {
     if (!sessionUserId) return;
     ensureDashboard(sessionUserId, { force: true });
+    refresh();
+  });
+  root.querySelector('[data-booking-search-mode]')?.addEventListener('change', (e) => {
+    const value = String(e.target.value || 'id');
+    searchMode = ['id', 'email', 'date'].includes(value) ? value : 'id';
+    searchQuery = '';
+    searchError = '';
     refresh();
   });
   root.querySelector('[data-booking-search]')?.addEventListener('input', (e) => {
@@ -936,6 +977,7 @@ export function renderBooking(root, state) {
     clearingId = '';
     clearingAll = false;
     searching = false;
+    searchMode = 'id';
     searchQuery = '';
     searchError = '';
     resetFormFromAvailability(null);

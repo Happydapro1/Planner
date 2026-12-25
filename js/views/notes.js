@@ -6,7 +6,7 @@ import { openEventModal } from '../event-modal.js?v=13';
 import { linkifyNotes } from '../links.js?v=1';
 import { openTaskModal } from '../task-modal.js?v=3';
 import {
-  dateKey, parseKey, esc, formatLongDate, isToday, timeLabel, diffDays,
+  dateKey, parseKey, esc, formatLongDate, isToday, timeLabel, diffDays, downloadFile,
 } from '../util.js';
 
 let saveTimer = null;
@@ -121,6 +121,7 @@ export function renderNotes(root, state) {
             </div>
             <div class="note-actions">
               <button type="button" class="btn btn-sm btn-ghost note-preview-btn" data-note-preview-toggle aria-pressed="${previewMode ? 'true' : 'false'}" title="Preview note with clickable links">${icon('book')} <span data-note-preview-label>${previewMode ? 'Edit' : 'Preview'}</span></button>
+              <button type="button" class="icon-btn icon-btn-sm" data-note-download title="Download note as text" aria-label="Download note as text">${icon('download')}</button>
               <button type="button" class="icon-btn icon-btn-sm" data-note-copy title="Copy note">${icon('copy')}</button>
               <button type="button" class="icon-btn icon-btn-sm" data-note-delete title="Delete note">${icon('trash')}</button>
             </div>
@@ -317,6 +318,16 @@ function mount(root, state, selected, date) {
       const el = document.querySelector('[data-editor]');
       if (el) el.focus();
     }, 30);
+  });
+
+  root.querySelector('[data-note-download]')?.addEventListener('click', () => {
+    const value = editor.value;
+    if (!value.trim()) {
+      toast('Nothing to download', { type: 'warn' });
+      return;
+    }
+    downloadFile(`note-${selected}.txt`, `${formatLongDate(date)}\n\n${value}\n`, 'text/plain');
+    toast('Note downloaded', { type: 'success' });
   });
 
   root.querySelector('[data-note-copy]')?.addEventListener('click', async () => {

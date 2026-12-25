@@ -48,8 +48,10 @@
   flex-wrap: wrap;
 }
 .booking-search-row .input { flex: 1 1 220px; min-width: 0; }
+.booking-search-row .booking-search-mode { flex: none; width: auto; min-width: 120px; }
 .booking-search-row .btn { flex: none; }
 .booking-search .form-row-note { margin-top: 0; margin-bottom: 0; }
+.booking-search .form-error { margin: 0; }
 .booking-search .form-error { margin: 0; }
 .booking-form { gap: 12px; }
 .booking-days {

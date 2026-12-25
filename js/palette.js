@@ -38,11 +38,13 @@ function commands() {
     { id: 'new-event', icon: 'plus', label: 'New event', hint: 'Add a timetable block', keys: 'N', run: newEventNow },
     { id: 'new-task', icon: 'tasks', label: 'New task', hint: 'Capture something to do', keys: '⇧N', run: () => openTaskModal({}) },
     { id: 'planner', icon: 'calendar', label: 'Go to planner', hint: 'Week view', run: () => store.setUi({ view: 'week' }) },
+    { id: 'booking', icon: 'external', label: 'Open bookings', hint: 'Share your booking link and see bookings', run: () => store.setUi({ view: 'booking', bookSlug: '' }) },
     { id: 'tasks', icon: 'tasks', label: 'Go to tasks', hint: 'Task inbox', run: () => store.setUi({ view: 'tasks' }) },
     { id: 'notes', icon: 'note', label: 'Go to notes', hint: 'Daily journal', run: () => store.setUi({ view: 'notes' }) },
     { id: 'focus', icon: 'timer', label: 'Go to focus', hint: 'Start a deep work block', run: () => store.setUi({ view: 'focus' }) },
     { id: 'music', icon: 'music', label: 'Go to music', hint: 'Lofi and study playlists', run: () => store.setUi({ view: 'music' }) },
     { id: 'stats', icon: 'chart', label: 'Go to insights', hint: 'Your week in numbers', run: () => store.setUi({ view: 'stats' }) },
+    { id: 'settings', icon: 'settings', label: 'Go to settings', hint: 'Preferences and data tools', run: () => store.setUi({ view: 'settings' }) },
     { id: 'today', icon: 'target', label: 'Jump to today', hint: 'Reset the planner to this week', run: () => {
       const s = store.get();
       store.setUi({

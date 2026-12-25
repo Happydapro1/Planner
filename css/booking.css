@@ -112,6 +112,12 @@
   font-size: 11.5px;
   color: var(--text-2);
 }
+.booking-link-row .booking-link-value {
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
 .booking-copy-btn {
   transition: background .18s var(--ease), transform .12s var(--ease), box-shadow .18s var(--ease);
 }

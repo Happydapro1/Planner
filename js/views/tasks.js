@@ -5,14 +5,39 @@ import { icon, pageHead, toast, confirmDialog } from '../ui.js';
 import { openTaskModal } from '../task-modal.js?v=3';
 import { scheduleTask, unscheduleTask } from '../schedule.js?v=3';
 import {
-  dateKey, parseKey, diffDays, esc, formatShortDate, pluralize, pct,
+  dateKey, parseKey, diffDays, esc, formatShortDate, pluralize, pct, downloadFile,
 } from '../util.js';
+
+function csvCell(value) {
+  const text = String(value ?? '').replace(/\r?\n/g, ' ');
+  return /[",]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function buildTasksCsv(state) {
+  const priority = ['Low', 'Medium', 'High'];
+  const rows = [['Title', 'Status', 'Due date', 'Priority', 'Category', 'Steps done', 'Steps total', 'Notes']];
+  for (const task of state.tasks) {
+    const subs = task.subtasks || [];
+    rows.push([
+      task.title,
+      task.done ? 'Done' : 'Open',
+      task.due || '',
+      priority[Number(task.priority) || 0] || 'Low',
+      store.categoryById(task.catId)?.name || '',
+      subs.filter((s) => s.done).length,
+      subs.length,
+      task.notes || '',
+    ]);
+  }
+  return `\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
+}
 
 let search = '';
 
 const FILTERS = [
   ['todo', 'To Do'],
   ['done', 'Done'],
+  ['all', 'All'],
 ];
 
 function dateHeading(date, now) {
@@ -44,6 +69,7 @@ function groupFor(task, now) {
 }
 
 function matchesFilter(task, filter) {
+  if (filter === 'all') return true;
   if (filter === 'done') return !!task.done;
   // To Do always keeps overdue work visible instead of hiding it.
   return !task.done;
@@ -103,7 +129,7 @@ export function renderTasks(root, state) {
   const dueToday = open.filter((t) => t.due === today);
   const doneToday = tasks.filter((t) => t.done && t.doneAt === today);
   const doneCount = tasks.filter((t) => t.done).length;
-  const filter = state.ui.taskFilter === 'done' ? 'done' : 'todo';
+  const filter = ['todo', 'done', 'all'].includes(state.ui.taskFilter) ? state.ui.taskFilter : 'todo';
   const scheduledIds = new Set(state.events.filter((e) => e.taskId).map((e) => e.taskId));
   const filtered = tasks.filter((t) => matchesFilter(t, filter));
   const now = new Date();
@@ -133,9 +159,9 @@ export function renderTasks(root, state) {
     })
     .join('');
 
-  const emptyCopy =
-    filter === 'done' ? 'Nothing completed yet. Finish something small to get going.'
-      : 'No tasks here. Add one to get started.';
+  const emptyCopy = filter === 'done'
+    ? 'Nothing completed yet. Finish something small to get going.'
+    : 'No tasks here. Add one to get started.';
 
   const html = `
     <section class="page page-tasks">
@@ -143,7 +169,8 @@ export function renderTasks(root, state) {
         eyebrow: 'Task inbox',
         title: 'Tasks',
         subtitle: `${pluralize(open.length, 'open task')} · ${dueToday.length} due today · ${doneCount} done`,
-        actions: `<button type="button" class="btn btn-primary" data-new>${icon('plus')} New task</button>`,
+        actions: `<button type="button" class="btn btn-ghost" data-export-tasks>${icon('download')} Export CSV</button>
+          <button type="button" class="btn btn-primary" data-new>${icon('plus')} New task</button>`,
       })}
 
       <div class="task-toolbar card">
@@ -208,6 +235,15 @@ function applySearch(root) {
 
 function mount(root) {
   root.querySelector('[data-new]')?.addEventListener('click', () => openTaskModal({}));
+  root.querySelector('[data-export-tasks]')?.addEventListener('click', () => {
+    const state = store.get();
+    if (!state.tasks.length) {
+      toast('No tasks to export yet', { type: 'warn' });
+      return;
+    }
+    downloadFile(`tempo-tasks-${dateKey(new Date())}.csv`, buildTasksCsv(state), 'text/csv');
+    toast('Tasks file downloaded', { type: 'success' });
+  });
   root.querySelectorAll('[data-filter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       search = '';

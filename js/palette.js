@@ -5,7 +5,7 @@ import { ICON, icon, openModal, toast } from './ui.js';
 import { openEventModal } from './event-modal.js?v=13';
 import { openTaskModal } from './task-modal.js?v=3';
 import { scheduleTask } from './schedule.js?v=3';
-import { importIcsFile } from './ics.js?v=3';
+import { importIcsFile } from './ics.js?v=4';
 import { openMp3Picker } from './views/music.js?v=8';
 import {
   dateKey, parseKey, addDays, startOfWeek, timeLabel, esc, clamp, snapMinutes,
@@ -86,7 +86,7 @@ function commands() {
       downloadFile(`tempo-backup-${dateKey(new Date())}.json`, store.exportPayload(), 'application/json');
       toast('Backup downloaded', { type: 'success' });
     } },
-    { id: 'import-ics', icon: 'upload', label: 'Import calendar (.ics)', hint: 'Bring a timetable file into Tempo', run: () => importIcsFile() },
+    { id: 'import-ics', icon: 'upload', label: 'Import Google Calendar (.ics)', hint: 'Add events from a Google Calendar file to Tempo', run: () => importIcsFile() },
     { id: 'import-mp3', icon: 'music', label: 'Import MP3 files', hint: 'Add local songs to the music tab', run: () => {
       store.setUi({ view: 'music' });
       setTimeout(() => openMp3Picker(), 260);

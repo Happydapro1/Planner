@@ -2,7 +2,7 @@
 
 import * as store from '../store.js?v=3';
 import { icon, pageHead, toast, confirmDialog, beep, openModal } from '../ui.js';
-import { importIcsFile } from '../ics.js?v=3';
+import { importIcsFile } from '../ics.js?v=4';
 import { getLocalBackups, restoreBackup } from '../backup.js?v=2';
 import {
   getSession, updateDisplayName, updateAvatar, normalizeDisplayName, displayNameError, signOut, deleteAccount,
@@ -408,7 +408,7 @@ export function renderSettings(root, state) {
             <button type="button" class="btn btn-sm" data-export>${icon('download')} Export JSON</button>
             <button type="button" class="btn btn-sm" data-import>${icon('upload')} Import JSON</button>
             <button type="button" class="btn btn-sm" data-ics>${icon('calendar')} Export .ics</button>
-            <button type="button" class="btn btn-sm" data-import-ics>${icon('upload')} Import .ics</button>
+            <button type="button" class="btn btn-sm" data-import-ics>${icon('upload')} Import Google Calendar (.ics)</button>
             <button type="button" class="btn btn-sm" data-install>${icon('plus')} Install app</button>
             <button type="button" class="btn btn-sm" data-print-week>${icon('printer')} Print week</button>
             <input type="file" accept="application/json,.json" hidden data-import-input>

@@ -57,6 +57,23 @@
 }
 .shortcut-grid > div { padding: 5px 0; font-size: 11.5px; }
 
+/* Notifications show in the top corner, below the top bar. */
+.toast-root {
+  top: calc(var(--topbar-h) + 12px);
+  right: 18px;
+  bottom: auto;
+}
+.toast { transform: translateY(-8px); }
+@media (max-width: 700px) {
+  .toast-root {
+    top: calc(var(--topbar-h) + 8px);
+    right: 12px;
+    left: 12px;
+    bottom: auto;
+    align-items: stretch;
+  }
+}
+
 /* Reset password popup: readable but slightly smaller. */
 .modal-forgot { max-width: 460px; }
 .modal-forgot .modal-head { padding: 19px 21px 0; }

@@ -28,6 +28,7 @@ let bookings = [];
 let form = { weekdays: [1, 2, 3, 4, 5], start_min: 540, end_min: 1020, slot_minutes: 30 };
 let saving = false;
 let clearingId = '';
+let cancellingId = '';
 let clearingAll = false;
 let searching = false;
 let searchMode = 'id';
@@ -215,6 +216,7 @@ function bookingListMarkup(session) {
     const range = formatBookingRange(b);
     const isExpired = isBookingEnded(b, now);
     const isClearing = String(clearingId) === String(b.id);
+    const isCancelling = String(cancellingId) === String(b.id);
     const clearTitle = isExpired
       ? 'Remove this expired booking from your list.'
       : 'Remove from your list. Search by ID, email address or date to restore it while it is still upcoming.';
@@ -231,7 +233,10 @@ function bookingListMarkup(session) {
           <span>${esc(b.ref || '')}</span>
           <em>${isExpired ? 'Expired' : 'Confirmed'}</em>
         </div>
-        <button type="button" class="btn btn-sm btn-ghost booking-clear-btn" data-clear-booking="${esc(b.id)}" ${isClearing ? 'disabled' : ''} title="${clearTitle}">${icon('x')} ${isClearing ? 'Clearing…' : 'Clear'}</button>
+        <div class="booking-item-actions">
+          ${isExpired ? '' : `<button type="button" class="btn btn-sm btn-danger booking-cancel-btn" data-cancel-booking="${esc(b.id)}" ${isCancelling ? 'disabled' : ''} title="Cancel this booking. Both sides get a cancellation email and the slot opens again.">${icon('x')} ${isCancelling ? 'Cancelling…' : 'Cancel'}</button>`}
+          <button type="button" class="btn btn-sm btn-ghost booking-clear-btn" data-clear-booking="${esc(b.id)}" ${isClearing || isCancelling ? 'disabled' : ''} title="${clearTitle}">${icon('trash')} ${isClearing ? 'Clearing…' : 'Clear'}</button>
+        </div>
       </div>
     </div>`;
   };
@@ -458,7 +463,7 @@ async function copyLink(text, btn) {
 }
 
 async function clearBooking(id) {
-  if (!id || clearingId) return;
+  if (!id || clearingId || cancellingId) return;
   clearingId = String(id);
   refresh();
   try {
@@ -470,6 +475,27 @@ async function clearBooking(id) {
     toast((err && err.message) || 'Could not clear this booking.', { type: 'warn' });
   } finally {
     clearingId = '';
+    dashboardKey = '';
+    refresh();
+  }
+}
+
+async function cancelBooking(id) {
+  if (!id || cancellingId || clearingId) return;
+  cancellingId = String(id);
+  refresh();
+  try {
+    const res = await bookingRequest({ action: 'cancel-booking', id: String(id) }, { auth: true });
+    bookings = bookings.filter((b) => String(b.id) !== String(id));
+    setBookingCalendarList(bookings, sessionUserId);
+    const mail = (res && res.emails) || {};
+    toast(mail.sender && mail.receiver
+      ? 'Booking cancelled. Cancellation emails are on their way to both sides.'
+      : 'Booking cancelled. A cancellation email may be delayed.', { type: 'success', duration: 5000 });
+  } catch (err) {
+    toast((err && err.message) || 'Could not cancel this booking.', { type: 'warn' });
+  } finally {
+    cancellingId = '';
     dashboardKey = '';
     refresh();
   }
@@ -621,6 +647,9 @@ function mountHost(root, session) {
   });
   root.querySelectorAll('[data-clear-booking]').forEach((btn) => {
     btn.addEventListener('click', () => clearBooking(btn.dataset.clearBooking));
+  });
+  root.querySelectorAll('[data-cancel-booking]').forEach((btn) => {
+    btn.addEventListener('click', () => cancelBooking(btn.dataset.cancelBooking));
   });
   root.querySelector('[data-clear-all-bookings]')?.addEventListener('click', clearAllBookings);
 }
@@ -975,6 +1004,7 @@ export function renderBooking(root, state) {
     availability = null;
     bookings = [];
     clearingId = '';
+    cancellingId = '';
     clearingAll = false;
     searching = false;
     searchMode = 'id';

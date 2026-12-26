@@ -1,4 +1,4 @@
-/* Calendar import: read .ics files into timetable blocks. */
+/* Calendar import: read Google Calendar and other .ics files into timetable blocks. */
 
 import * as store from './store.js?v=3';
 import { uid, dateKey } from './util.js';
@@ -16,16 +16,68 @@ function unescapeIcs(value) {
     .trim();
 }
 
-function parseIcsDate(value) {
+/** Difference between a named time zone and UTC at one instant, in milliseconds. */
+function timeZoneOffset(timeZone, utcMs) {
+  const format = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+  const parts = {};
+  for (const part of format.formatToParts(new Date(utcMs))) parts[part.type] = part.value;
+  const wall = Date.UTC(
+    Number(parts.year),
+    Number(parts.month) - 1,
+    Number(parts.day),
+    Number(parts.hour) % 24,
+    Number(parts.minute),
+    Number(parts.second),
+  );
+  return wall - utcMs;
+}
+
+/** Turn a date and clock time in a time zone into the correct instant. */
+function zonedDate(year, month, day, hour, minute, timeZone) {
+  if (!timeZone) return new Date(year, month - 1, day, hour, minute);
+  try {
+    const guess = Date.UTC(year, month - 1, day, hour, minute);
+    let offset = timeZoneOffset(timeZone, guess);
+    offset = timeZoneOffset(timeZone, guess - offset);
+    return new Date(guess - offset);
+  } catch {
+    return new Date(year, month - 1, day, hour, minute);
+  }
+}
+
+function parseIcsDate(value, params = {}) {
   const raw = String(value || '').trim();
-  if (/^\d{8}$/.test(raw)) return { allDay: true, date: null };
-  const match = raw.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?(Z)?$/);
+  if (params.VALUE === 'DATE' || /^\d{8}$/.test(raw)) return { allDay: true, date: null };
+  const match = raw.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?(Z)?$/i);
   if (!match) return null;
   const [, year, month, day, hour, minute, , utc] = match;
-  const date = utc
-    ? new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute)))
-    : new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute));
-  return { allDay: false, date };
+  if (utc) {
+    return { allDay: false, date: new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute))) };
+  }
+  return {
+    allDay: false,
+    date: zonedDate(Number(year), Number(month), Number(day), Number(hour), Number(minute), params.TZID || ''),
+  };
+}
+
+function parseIcsDuration(value) {
+  const match = /^P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i.exec(String(value || '').trim());
+  if (!match) return 0;
+  const weeks = Number(match[1]) || 0;
+  const days = Number(match[2]) || 0;
+  const hours = Number(match[3]) || 0;
+  const minutes = Number(match[4]) || 0;
+  const seconds = Number(match[5]) || 0;
+  return weeks * 7 * 1440 + days * 1440 + hours * 60 + minutes + Math.floor(seconds / 60);
 }
 
 /** Parse raw .ics text into plain VEVENT records. */
@@ -41,7 +93,19 @@ export function parseIcs(text) {
   for (const line of unfolded.split('\n')) {
     const trimmed = line.trim();
     if (trimmed === 'BEGIN:VEVENT') {
-      current = { summary: '', location: '', description: '', rrule: '', start: null, end: null };
+      current = {
+        summary: '',
+        location: '',
+        description: '',
+        rrule: '',
+        start: null,
+        end: null,
+        duration: '',
+        status: '',
+        uid: '',
+        recurrenceId: null,
+        exdates: [],
+      };
       continue;
     }
     if (trimmed === 'END:VEVENT') {
@@ -55,14 +119,30 @@ export function parseIcs(text) {
     if (split < 0) continue;
     const head = trimmed.slice(0, split);
     const value = trimmed.slice(split + 1);
-    const name = head.split(';')[0].toUpperCase();
+    const pieces = head.split(';');
+    const name = pieces[0].toUpperCase();
+    const params = {};
+    for (let i = 1; i < pieces.length; i += 1) {
+      const eq = pieces[i].indexOf('=');
+      if (eq > 0) params[pieces[i].slice(0, eq).toUpperCase()] = pieces[i].slice(eq + 1).replace(/^"|"$/g, '');
+    }
 
     if (name === 'SUMMARY') current.summary = value;
     else if (name === 'LOCATION') current.location = value;
     else if (name === 'DESCRIPTION') current.description = value;
     else if (name === 'RRULE') current.rrule = value;
-    else if (name === 'DTSTART') current.start = parseIcsDate(value);
-    else if (name === 'DTEND') current.end = parseIcsDate(value);
+    else if (name === 'DTSTART') current.start = parseIcsDate(value, params);
+    else if (name === 'DTEND') current.end = parseIcsDate(value, params);
+    else if (name === 'DURATION') current.duration = value;
+    else if (name === 'STATUS') current.status = value.trim().toUpperCase();
+    else if (name === 'UID') current.uid = value.trim();
+    else if (name === 'RECURRENCE-ID') current.recurrenceId = parseIcsDate(value, params);
+    else if (name === 'EXDATE') {
+      for (const item of String(value).split(',')) {
+        const parsed = parseIcsDate(item, params);
+        if (parsed && !parsed.allDay && parsed.date) current.exdates.push(dateKey(parsed.date));
+      }
+    }
   }
 
   return records;
@@ -76,11 +156,23 @@ export function icsToEvents(records, state) {
     ),
   );
 
+  // Dates where a repeating event has a moved or cancelled instance in the file.
+  const changedDates = new Map();
+  for (const record of records) {
+    if (!record.uid || !record.recurrenceId || record.recurrenceId.allDay || !record.recurrenceId.date) continue;
+    if (!changedDates.has(record.uid)) changedDates.set(record.uid, new Set());
+    changedDates.get(record.uid).add(dateKey(record.recurrenceId.date));
+  }
+
   const events = [];
   let skipped = 0;
 
   for (const record of records) {
     if (events.length >= MAX_EVENTS) break;
+    if (record.status === 'CANCELLED') {
+      skipped += 1;
+      continue;
+    }
     const title = unescapeIcs(record.summary) || 'Untitled block';
     const start = record.start;
     if (!start || start.allDay || !start.date) {
@@ -89,12 +181,13 @@ export function icsToEvents(records, state) {
     }
 
     const startMin = start.date.getHours() * 60 + start.date.getMinutes();
-    let endMin = startMin + 60;
+    let lengthMin = 0;
     if (record.end && !record.end.allDay && record.end.date) {
-      const raw = record.end.date.getHours() * 60 + record.end.date.getMinutes();
-      endMin = raw > startMin ? raw : startMin + 60;
+      lengthMin = Math.round((record.end.date.getTime() - start.date.getTime()) / 60000);
     }
-    endMin = Math.min(1440, endMin);
+    if (lengthMin <= 0 && record.duration) lengthMin = parseIcsDuration(record.duration);
+    if (lengthMin <= 0) lengthMin = 60;
+    const endMin = Math.min(1440, startMin + lengthMin);
 
     const slots = [];
     const weekly = /FREQ=WEEKLY/i.test(record.rrule);
@@ -115,11 +208,17 @@ export function icsToEvents(records, state) {
       slots.push({ repeat: 'once', weekday: start.date.getDay(), date: dateKey(start.date) });
     }
 
+    const excluded = new Set(record.exdates || []);
+    if (record.uid && changedDates.has(record.uid)) {
+      for (const key of changedDates.get(record.uid)) excluded.add(key);
+    }
+
     for (const slot of slots) {
       if (events.length >= MAX_EVENTS) break;
       const fingerprint = `${title}|${slot.repeat}|${slot.repeat === 'weekly' ? slot.weekday : slot.repeat === 'daily' ? 'daily' : slot.date}|${startMin}|${endMin}`;
       if (seen.has(fingerprint)) continue;
       seen.add(fingerprint);
+      const repeating = slot.repeat === 'weekly' || slot.repeat === 'daily';
       events.push({
         id: uid('ev'),
         title,
@@ -129,10 +228,8 @@ export function icsToEvents(records, state) {
         reminder: null,
         location: unescapeIcs(record.location),
         notes: unescapeIcs(record.description),
-        exdates: [],
-        ...(slot.repeat === 'weekly' || slot.repeat === 'daily'
-          ? { originDate: dateKey(start.date), overrides: {} }
-          : {}),
+        exdates: repeating ? Array.from(excluded) : [],
+        ...(repeating ? { originDate: dateKey(start.date), overrides: {} } : {}),
         ...slot,
       });
     }
@@ -141,7 +238,7 @@ export function icsToEvents(records, state) {
   return { events, skipped };
 }
 
-/** Ask for a file, import its blocks, and report what happened. */
+/** Ask for a Google Calendar .ics file, import its blocks, and report what happened. */
 export async function importIcsFile() {
   const input = document.createElement('input');
   input.type = 'file';
@@ -153,6 +250,11 @@ export async function importIcsFile() {
   });
   if (!file) return;
 
+  if (/\.zip$/i.test(file.name || '')) {
+    toast('That is a .zip file. Unzip it first, then choose the Google Calendar .ics file', { type: 'warn', duration: 6000 });
+    return;
+  }
+
   let text = '';
   try {
     text = await file.text();
@@ -163,21 +265,22 @@ export async function importIcsFile() {
 
   const records = parseIcs(text);
   if (!records.length) {
-    toast('No calendar events found in that file', { type: 'warn' });
+    toast('No calendar events found. Choose a Google Calendar .ics file', { type: 'warn', duration: 5000 });
     return;
   }
 
   const { events, skipped } = icsToEvents(records, store.get());
   if (!events.length) {
-    toast(skipped ? 'Those events are already in your planner' : 'Nothing importable in that file', {
+    toast(skipped ? 'Nothing new to import. All-day, cancelled or duplicate rows were skipped' : 'Nothing importable in that file', {
       type: 'info',
+      duration: 5000,
     });
     return;
   }
 
   const ok = await confirmDialog({
     title: `Import ${events.length} block${events.length === 1 ? '' : 's'}?`,
-    message: `From “${file.name}”.${skipped ? ` ${skipped} all-day or unreadable row(s) will be skipped.` : ''} Times are read as your local time and existing blocks are kept.`,
+    message: `From Google Calendar file “${file.name}”.${skipped ? ` ${skipped} all-day, cancelled or unreadable row(s) will be skipped.` : ''} Times are converted to your local time zone and existing blocks are kept. Repeating events repeat every week or day.`,
     confirmText: 'Import blocks',
   });
   if (!ok) return;

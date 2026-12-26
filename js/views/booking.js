@@ -23,6 +23,8 @@ let activeSlug = '';
 let dashboardKey = '';
 let dashboardLoading = false;
 let dashboardError = '';
+let dashboardPollTimer = null;
+let dashboardPollUser = '';
 let availability = null;
 let bookings = [];
 let form = { weekdays: [1, 2, 3, 4, 5], start_min: 540, end_min: 1020, slot_minutes: 30 };
@@ -201,6 +203,97 @@ function ensureDashboard(userId, { force = false, resetForm = false } = {}) {
       dashboardLoading = false;
       refresh();
     });
+}
+
+function dashboardSnapshot(list) {
+  return JSON.stringify((Array.isArray(list) ? list : []).map((b) => ({
+    id: b.id,
+    ref: b.ref,
+    status: b.status,
+    starts_at: b.starts_at,
+    ends_at: b.ends_at,
+    host_date: b.host_date,
+    start_min: b.start_min,
+    end_min: b.end_min,
+    host_name: b.host && b.host.name,
+    host_email: b.host && b.host.email,
+    client_name: b.client && b.client.name,
+    client_email: b.client && b.client.email,
+  })));
+}
+
+function stopDashboardPoll() {
+  if (dashboardPollTimer) clearInterval(dashboardPollTimer);
+  dashboardPollTimer = null;
+  dashboardPollUser = '';
+}
+
+function startDashboardPoll(userId) {
+  if (!userId) {
+    stopDashboardPoll();
+    return;
+  }
+  if (dashboardPollTimer && dashboardPollUser === userId) return;
+  stopDashboardPoll();
+  dashboardPollUser = userId;
+  dashboardPollTimer = setInterval(() => {
+    if (document.hidden) return;
+    if (store.get().ui.view !== 'booking' || store.get().ui.bookSlug) return;
+    const current = getSession();
+    if (!current || !current.user || String(current.user.id) !== String(userId)) {
+      stopDashboardPoll();
+      return;
+    }
+    pollDashboard(userId);
+  }, 1000);
+}
+
+async function pollDashboard(userId) {
+  if (dashboardLoading || saving || clearingId || cancellingId || cancelAskId || clearingAll || searching) return;
+  if (document.querySelector('.modal-backdrop')) return;
+  const tokenUser = userId;
+  try {
+    const res = await bookingRequest({ action: 'dashboard' }, { auth: true });
+    if (sessionUserId !== tokenUser) return;
+    if (store.get().ui.view !== 'booking' || store.get().ui.bookSlug) return;
+    if (document.querySelector('.modal-backdrop')) return;
+    const nextAvailability = res.availability || null;
+    const nextBookings = sortBookingsByDate(
+      (Array.isArray(res.bookings) ? res.bookings : []).filter((b) => !isBookingGone(b)),
+    );
+    const availabilityChanged = JSON.stringify(nextAvailability) !== JSON.stringify(availability);
+    const bookingsChanged = dashboardSnapshot(nextBookings) !== dashboardSnapshot(bookings);
+    if (!availabilityChanged && !bookingsChanged) return;
+    const active = document.activeElement;
+    const searchFocused = !!(active && active.hasAttribute && active.hasAttribute('data-booking-search'));
+    const modeFocused = !!(active && active.hasAttribute && active.hasAttribute('data-booking-search-mode'));
+    const focusKey = searchFocused ? '[data-booking-search]' : modeFocused ? '[data-booking-search-mode]' : '';
+    const selStart = searchFocused ? active.selectionStart : null;
+    const selEnd = searchFocused ? active.selectionEnd : null;
+    const hadRow = !!availability;
+    availability = nextAvailability;
+    bookings = nextBookings;
+    setBookingCalendarList(bookings, tokenUser);
+    if (!hadRow) resetFormFromAvailability(availability);
+    dashboardKey = `dash|${tokenUser}`;
+    dashboardError = '';
+    refresh();
+    if (focusKey) {
+      const el = document.querySelector(focusKey);
+      if (el) {
+        el.focus();
+        if (selStart != null && typeof el.setSelectionRange === 'function') {
+          try {
+            el.setSelectionRange(selStart, selEnd);
+          } catch {
+            /* ignore selection errors */
+          }
+        }
+      }
+    }
+  } catch {
+    /* Keep the last bookings when a background refresh fails. */
+  }
 }
 
 function bookingListMarkup(session) {
@@ -1041,6 +1134,7 @@ export function renderBooking(root, state) {
   }
 
   if (slug) {
+    stopDashboardPoll();
     ensureClient(slug, userId);
     root.innerHTML = sharedMarkup(session, slug);
     mountShared(root, session, slug);
@@ -1048,5 +1142,7 @@ export function renderBooking(root, state) {
     ensureDashboard(userId);
     root.innerHTML = hostMarkup(session);
     mountHost(root, session);
+    if (userId) startDashboardPoll(userId);
+    else stopDashboardPoll();
   }
 }

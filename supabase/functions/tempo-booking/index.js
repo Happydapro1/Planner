@@ -41,6 +41,12 @@ const EMAILJS_BOOKING_TO_RECEIVER_TEMPLATE_ID = Deno.env.get('EMAILJS_BOOKING_TO
 const EMAILJS_BOOKING_TO_SENDER_TEMPLATE_ID = Deno.env.get('EMAILJS_BOOKING_TO_SENDER_TEMPLATE_ID') || 'template_hk1vzeb';
 const EMAILJS_BOOKING_PUBLIC_KEY = Deno.env.get('EMAILJS_BOOKING_PUBLIC_KEY') || 'N40cfkewl3imyzd4f';
 const EMAILJS_BOOKING_PRIVATE_KEY = Deno.env.get('EMAILJS_BOOKING_PRIVATE_KEY') || '';
+/* Second EmailJS account for booking cancellation emails. */
+const EMAILJS_CANCEL_SERVICE_ID = Deno.env.get('EMAILJS_CANCEL_SERVICE_ID') || 'service_wgh60va';
+const EMAILJS_CANCEL_TO_RECEIVER_TEMPLATE_ID = Deno.env.get('EMAILJS_CANCEL_TO_RECEIVER_TEMPLATE_ID') || 'template_c5webff';
+const EMAILJS_CANCEL_TO_SENDER_TEMPLATE_ID = Deno.env.get('EMAILJS_CANCEL_TO_SENDER_TEMPLATE_ID') || 'template_dfd0stn';
+const EMAILJS_CANCEL_PUBLIC_KEY = Deno.env.get('EMAILJS_CANCEL_PUBLIC_KEY') || 'XJejvmzGodu4EdfI9';
+const EMAILJS_CANCEL_PRIVATE_KEY = Deno.env.get('EMAILJS_CANCEL_PRIVATE_KEY') || '';
 const APP_URL = Deno.env.get('TEMPO_APP_URL') || 'https://planner-omega-five.vercel.app/';
 const APP_ORIGIN = (() => {
   try { return new URL(APP_URL).origin; } catch { return 'https://planner-omega-five.vercel.app'; }
@@ -537,6 +543,33 @@ async function clearAllBookings(req) {
   return json({ ok: true });
 }
 
+async function cancelBooking(req, body) {
+  const user = await requireUser(req);
+  if (!user) return fail('Log in to manage your bookings.', 401);
+  const row = await findBookingForUser(body?.id, user.id);
+  if (!row) return fail('No booking found with that ID.', 404);
+  if (isExpiredBooking(row)) return fail('This booking has already ended.', 409);
+  const removed = await sb(`/rest/v1/booking_reservations?id=eq.${encodeURIComponent(row.id)}`, { method: 'DELETE' });
+  if (!removed.ok) {
+    console.error('booking cancel failed', removed.status, JSON.stringify(removed.data));
+    return fail('Could not cancel this booking. Try again.', 500);
+  }
+  let emails = { sender: false, receiver: false };
+  try {
+    const [hostProfile, clientProfile] = await Promise.all([
+      getProfile(row.host_id),
+      getProfile(row.client_id),
+    ]);
+    const startsAt = new Date(row.starts_at);
+    if (Number.isFinite(startsAt.getTime())) {
+      emails = await sendCancellationEmails({ reservation: row, hostProfile, clientProfile, startsAt });
+    }
+  } catch (err) {
+    console.error('booking cancel email failed', (err && err.message) || err);
+  }
+  return json({ ok: true, id: row.id, emails });
+}
+
 async function searchBooking(req, body) {
   const user = await requireUser(req);
   if (!user) return fail('Log in to search your bookings.', 401);
@@ -664,20 +697,20 @@ async function searchBooking(req, body) {
 
 /* ----------------------------------------------------------------- emails */
 
-async function sendEmailJs(templateId, templateParams) {
+async function emailJsSend(account, templateId, templateParams) {
   const payload = {
-    service_id: EMAILJS_BOOKING_SERVICE_ID,
+    service_id: account.serviceId,
     template_id: templateId,
-    user_id: EMAILJS_BOOKING_PUBLIC_KEY,
+    user_id: account.publicKey,
     template_params: templateParams,
   };
-  if (EMAILJS_BOOKING_PRIVATE_KEY) payload.accessToken = EMAILJS_BOOKING_PRIVATE_KEY;
+  if (account.privateKey) payload.accessToken = account.privateKey;
   try {
     const res = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(EMAILJS_BOOKING_PRIVATE_KEY ? {} : { Origin: APP_ORIGIN }),
+        ...(account.privateKey ? {} : { Origin: APP_ORIGIN }),
       },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(10000),
@@ -687,6 +720,22 @@ async function sendEmailJs(templateId, templateParams) {
   } catch (err) {
     return { ok: false, status: 0, text: (err && err.message) || 'network error' };
   }
+}
+const BOOKING_EMAIL_ACCOUNT = {
+  serviceId: EMAILJS_BOOKING_SERVICE_ID,
+  publicKey: EMAILJS_BOOKING_PUBLIC_KEY,
+  privateKey: EMAILJS_BOOKING_PRIVATE_KEY,
+};
+const CANCEL_EMAIL_ACCOUNT = {
+  serviceId: EMAILJS_CANCEL_SERVICE_ID,
+  publicKey: EMAILJS_CANCEL_PUBLIC_KEY,
+  privateKey: EMAILJS_CANCEL_PRIVATE_KEY,
+};
+function sendEmailJs(templateId, templateParams) {
+  return emailJsSend(BOOKING_EMAIL_ACCOUNT, templateId, templateParams);
+}
+function sendCancelEmailJs(templateId, templateParams) {
+  return emailJsSend(CANCEL_EMAIL_ACCOUNT, templateId, templateParams);
 }
 
 async function sendBookingEmails({ reservation, hostProfile, clientProfile, startsAt, endsAt, hostTz, clientTz }) {
@@ -743,6 +792,65 @@ async function sendBookingEmails({ reservation, hostProfile, clientProfile, star
   ]);
   if (!toSender.ok) console.error('EmailJS booking sender mail failed', toSender.status, String(toSender.text || '').slice(0, 300));
   if (!toReceiver.ok) console.error('EmailJS booking receiver mail failed', toReceiver.status, String(toReceiver.text || '').slice(0, 300));
+  return { sender: toSender.ok, receiver: toReceiver.ok };
+}
+
+async function sendCancellationEmails({ reservation, hostProfile, clientProfile, startsAt }) {
+  const ref = bookingRef(reservation.id);
+  const senderName = hostProfile.display_name || 'Tempo user';
+  const senderEmail = hostProfile.email || '';
+  const receiverName = clientProfile.display_name || 'Tempo user';
+  const receiverEmail = clientProfile.email || '';
+  const hostTz = validTimeZone(reservation.host_timezone) || 'UTC';
+  const clientTz = validTimeZone(reservation.client_timezone) || 'UTC';
+  const hostDate = formatDateInZone(startsAt, hostTz);
+  const hostTime = formatTimeInZone(startsAt, hostTz);
+  const clientDate = formatDateInZone(startsAt, clientTz);
+  const clientTime = formatTimeInZone(startsAt, clientTz);
+  const common = {
+    booking_id: ref,
+    booking_reference: ref,
+    booking_ref: ref,
+    sender_name: senderName,
+    sender_email: senderEmail,
+    receiver_name: receiverName,
+    receiver_email: receiverEmail,
+    from_name: 'Tempo Planner',
+    app_name: 'Tempo Planner',
+    support_email: 'happytin7711@gmail.com',
+  };
+  const senderParams = {
+    ...common,
+    to_email: senderEmail,
+    to_name: senderName,
+    email: senderEmail,
+    name: senderName,
+    reply_to: receiverEmail,
+    subject: `Booking cancelled: ${ref}`,
+    title: 'Your booking is cancelled',
+    date: hostDate,
+    time: hostTime,
+    message: `Your booking ${ref} with ${receiverName} on ${hostDate} at ${hostTime} has been cancelled.`,
+  };
+  const receiverParams = {
+    ...common,
+    to_email: receiverEmail,
+    to_name: receiverName,
+    email: receiverEmail,
+    name: receiverName,
+    reply_to: senderEmail,
+    subject: `Booking cancelled: ${ref}`,
+    title: 'Your booking is cancelled',
+    date: clientDate,
+    time: clientTime,
+    message: `Your booking ${ref} with ${senderName} on ${clientDate} at ${clientTime} has been cancelled.`,
+  };
+  const [toSender, toReceiver] = await Promise.all([
+    sendCancelEmailJs(EMAILJS_CANCEL_TO_SENDER_TEMPLATE_ID, senderParams),
+    sendCancelEmailJs(EMAILJS_CANCEL_TO_RECEIVER_TEMPLATE_ID, receiverParams),
+  ]);
+  if (!toSender.ok) console.error('EmailJS cancel sender mail failed', toSender.status, String(toSender.text || '').slice(0, 300));
+  if (!toReceiver.ok) console.error('EmailJS cancel receiver mail failed', toReceiver.status, String(toReceiver.text || '').slice(0, 300));
   return { sender: toSender.ok, receiver: toReceiver.ok };
 }
 
@@ -866,6 +974,7 @@ Deno.serve(async (req) => {
     if (action === 'save-availability') return await saveAvailability(req, body);
     if (action === 'dashboard') return await dashboard(req);
     if (action === 'clear-booking') return await clearBooking(req, body);
+    if (action === 'cancel-booking') return await cancelBooking(req, body);
     if (action === 'clear-all-bookings') return await clearAllBookings(req);
     if (action === 'search-booking') return await searchBooking(req, body);
     if (action === 'reserve') return await reserve(req, body);

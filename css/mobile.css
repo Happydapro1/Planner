@@ -60,7 +60,7 @@
   }
   .week-meta .segmented { flex: none; }
   .week-meta .segmented button {
-    min-height: 30px;
+    min-height: 32px;
     padding: 4px 9px;
     font-size: 11.5px;
   }
@@ -84,6 +84,15 @@
     padding-right: 6px;
   }
   .page-actions .btn { min-height: 38px; }
+  .modal-foot-row { flex-wrap: wrap; gap: 8px; }
+  .modal-foot-row .modal-foot-left,
+  .modal-foot-row .modal-foot-right {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .modal-foot-row .modal-foot-right { justify-content: flex-end; }
   .week-meta > .icon-btn { width: 38px; height: 38px; }
   .date-jump {
     height: 38px;
@@ -100,4 +109,90 @@
     padding-right: 4px;
     font-size: 11px;
   }
+}
+
+/* ---------------------------------------------------- Every tab on a phone */
+
+@media (max-width: 700px) {
+  /* Bigger top bar buttons so Search, menu and account are easy to press. */
+  .topbar .icon-btn,
+  .topbar-theme,
+  .search-trigger,
+  .account-trigger {
+    height: 38px;
+    min-height: 38px;
+  }
+  .topbar .icon-btn,
+  .search-trigger,
+  .account-trigger {
+    width: 38px;
+    min-width: 38px;
+  }
+  .search-trigger {
+    justify-content: center;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--panel);
+  }
+  .search-trigger .ico { font-size: 17px; width: auto; height: auto; }
+  .account-trigger { padding: 3px; justify-content: center; }
+  .topbar-theme { padding: 0 11px; }
+
+  /* Bigger touch targets in Tasks, Notes, Focus, Music, Insights, Settings and popups. */
+  .icon-btn { width: 36px; height: 36px; }
+  .icon-btn-sm { width: 34px; height: 34px; }
+  .btn-sm { min-height: 34px; }
+  .segmented button { min-height: 32px; }
+  .segmented-sm button { min-height: 32px; padding: 4px 9px; }
+  .chip,
+  .music-chip { min-height: 32px; padding: 6px 11px; font-size: 11.5px; }
+  .cat-chip { min-height: 28px; padding: 3px 9px; font-size: 11px; }
+  .switch { width: 46px; height: 28px; }
+  .switch-knob { width: 20px; height: 20px; top: 3px; left: 3px; }
+  .switch.is-on .switch-knob { transform: translateX(18px); }
+  .select-sm,
+  .input-sm { min-height: 36px; font-size: 12.5px; }
+  .task-check { width: 28px; height: 28px; }
+  .task-check .ico { font-size: 13px; }
+  .context-row { min-height: 36px; }
+  .card-link { min-height: 32px; }
+  .link-btn { display: inline-flex; align-items: center; min-height: 32px; }
+  .st-alert { min-height: 32px; }
+  .sidebar-search kbd { display: none; }
+  .palette-input { min-height: 40px; }
+  .mp-seek,
+  .mp-volume {
+    height: 28px;
+    background-size: 100% 4px;
+    background-position: center;
+    background-repeat: no-repeat;
+  }
+  .mp-seek::-webkit-slider-thumb,
+  .mp-volume::-webkit-slider-thumb { width: 15px; height: 15px; }
+  .mp-seek::-moz-range-thumb,
+  .mp-volume::-moz-range-thumb { width: 13px; height: 13px; }
+  .palette-item,
+  .palette-action { min-height: 40px; }
+
+  /* A finger drag on a block moves or resizes it instead of scrolling the page. */
+  .ev { touch-action: none; }
+  .ev-resize { height: 14px; bottom: -4px; }
+
+  /* Settings: category tools and accent swatches fit a small screen. */
+  .category-add { flex-wrap: wrap; }
+  .category-add .input { flex: 1 1 120px; min-width: 0; }
+  .category-add .select { flex: 1 1 110px; min-width: 0; width: auto; }
+  .category-add .btn { flex: none; }
+  .accent-swatch { width: 32px; height: 32px; }
+
+  /* Settings: daily backup controls stack on a phone. */
+  .backup-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  .backup-controls { justify-content: flex-start; width: 100%; }
+  .backup-controls .select { flex: 1 1 120px; min-width: 0; width: auto; max-width: none; }
+  .backup-controls .btn { flex: none; }
+
+  /* My devices list in Settings. */
+  .device-item { flex-direction: column; align-items: stretch; gap: 7px; }
+  .device-remove { width: 100%; justify-content: center; min-height: 36px; }
 }

@@ -4,7 +4,7 @@ import * as store from '../store.js?v=3';
 import { getSession, bookingRequest } from '../auth.js?v=10';
 import { openAuthModal } from '../account.js?v=16';
 import { setBookingCalendarList, refreshBookingCalendar, isBookingGone } from '../booking-calendar.js?v=1';
-import { icon, pageHead, toast } from '../ui.js';
+import { icon, pageHead, toast, confirmDialog } from '../ui.js';
 import { esc, timeInputValue, parseTimeValue, DAY_NAMES } from '../util.js';
 
 const PENDING_KEY = 'tempo.booking.pending.v1';
@@ -29,6 +29,7 @@ let form = { weekdays: [1, 2, 3, 4, 5], start_min: 540, end_min: 1020, slot_minu
 let saving = false;
 let clearingId = '';
 let cancellingId = '';
+let cancelAskId = '';
 let clearingAll = false;
 let searching = false;
 let searchMode = 'id';
@@ -481,7 +482,27 @@ async function clearBooking(id) {
 }
 
 async function cancelBooking(id) {
-  if (!id || cancellingId || clearingId) return;
+  if (!id || cancellingId || clearingId || cancelAskId) return;
+  const booking = bookings.find((b) => String(b.id) === String(id));
+  if (!booking) return;
+  cancelAskId = String(id);
+  let ok = false;
+  try {
+    const isHost = String(booking.host_id) === String(sessionUserId);
+    const other = isHost ? booking.client : booking.host;
+    const range = formatBookingRange(booking);
+    const when = [range.date, range.time].filter(Boolean).join(' at ');
+    ok = await confirmDialog({
+      title: 'Cancel this booking?',
+      message: `Booking ${esc(booking.ref || 'this booking')} with ${esc((other && other.name) || 'the other side')}${when ? ` on ${esc(when)}` : ''} will be cancelled and the slot opens again. Both sides get a cancellation email. This cannot be undone.`,
+      confirmText: 'Cancel booking',
+      cancelText: 'Keep booking',
+      danger: true,
+    });
+  } finally {
+    cancelAskId = '';
+  }
+  if (!ok) return;
   cancellingId = String(id);
   refresh();
   try {
@@ -1005,6 +1026,7 @@ export function renderBooking(root, state) {
     bookings = [];
     clearingId = '';
     cancellingId = '';
+    cancelAskId = '';
     clearingAll = false;
     searching = false;
     searchMode = 'id';

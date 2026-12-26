@@ -52,7 +52,6 @@
 .booking-search-row .btn { flex: none; }
 .booking-search .form-row-note { margin-top: 0; margin-bottom: 0; }
 .booking-search .form-error { margin: 0; }
-.booking-search .form-error { margin: 0; }
 .booking-form { gap: 12px; }
 .booking-days {
   display: flex;
@@ -204,6 +203,8 @@
 .booking-item-ref em { font-style: normal; font-weight: 650; color: var(--good); }
 .booking-item.is-expired .booking-item-ref em { color: #fb923c; }
 [data-theme="light"] .booking-item.is-expired .booking-item-ref em { color: #ea580c; }
+.booking-item-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+.booking-cancel-btn { padding: 4px 8px; font-size: 10.5px; }
 .booking-clear-btn { padding: 4px 8px; font-size: 10.5px; }
 
 .ev-booking { cursor: pointer; }

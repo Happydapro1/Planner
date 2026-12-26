@@ -16,6 +16,7 @@ import {
 const HOUR_H = 56;
 const instByKey = new Map();
 let savedScroll = null;
+let savedScrollLeft = null;
 let liveRoot = null;
 let lastContext = '';
 let dragState = null;
@@ -274,6 +275,7 @@ export function renderWeek(root, state) {
   if (context !== lastContext) {
     lastContext = context;
     savedScroll = null;
+    savedScrollLeft = null;
   }
 
   const range = isDay ? formatLongDate(start) : formatRange(start, end);
@@ -561,24 +563,72 @@ function mount(root, state, dates) {
   if (!gridBody) return;
 
   const restore = savedScroll;
-  requestAnimationFrame(() => {
+  const restoreLeft = savedScrollLeft;
+  const applyScroll = (useRestore) => {
     if (!scrollEl) return;
-    if (restore == null) {
+    const daysCount = dates.length;
+    const todayIndex = dates.findIndex((d) => isToday(d));
+    const gutterW = root.querySelector('.gutter-head')?.getBoundingClientRect().width || 0;
+    const visibleW = Math.max(0, scrollEl.clientWidth - gutterW);
+    const narrow = window.matchMedia('(max-width: 700px)').matches;
+    // On phones the week fits three full days across and scrolls sideways.
+    let colW = 0;
+    const headEl = scrollEl.querySelector('.day-heads');
+    const gridEl = scrollEl.querySelector('.grid-body');
+    if (narrow && daysCount >= 3 && scrollEl.scrollWidth > scrollEl.clientWidth && visibleW < daysCount * 84) {
+      colW = Math.max(80, Math.floor(visibleW / 3));
+      const totalW = colW * daysCount;
+      if (headEl) headEl.style.minWidth = `${totalW}px`;
+      if (gridEl) gridEl.style.minWidth = `${totalW}px`;
+    } else {
+      if (headEl) headEl.style.minWidth = '';
+      if (gridEl) gridEl.style.minWidth = '';
+    }
+    if (!useRestore) {
       const now = new Date();
       const nowMin = now.getHours() * 60 + now.getMinutes();
-      const todayVisible = dates.some((d) => isToday(d));
+      const todayVisible = daysCount > 0 && todayIndex >= 0;
       const anchor = s.scrollToNow && todayVisible && nowMin >= s.dayStart && nowMin <= s.dayEnd
         ? Math.max(s.dayStart, nowMin - 60)
         : Math.max(s.dayStart, 8 * 60);
       const target = ((anchor - s.dayStart) / 60) * HOUR_H - 18;
       scrollEl.scrollTop = Math.max(0, target);
+      // Start on today: centred for three-day phone view, otherwise nearest edge.
+      if (colW) {
+        const show = Math.min(3, daysCount);
+        const startCol = todayIndex >= 0 ? Math.min(Math.max(0, todayIndex - 1), daysCount - show) : 0;
+        scrollEl.scrollLeft = startCol * colW;
+      } else {
+        scrollEl.scrollLeft = 0;
+      }
     } else {
       scrollEl.scrollTop = restore;
+      scrollEl.scrollLeft = restoreLeft || 0;
     }
     savedScroll = scrollEl.scrollTop;
-  });
+    savedScrollLeft = scrollEl.scrollLeft;
+  };
+  applyScroll(restore != null);
+  // Re-fit the phone columns when the viewport width changes (for example rotation).
+  let resizeTimer = null;
+  let lastWidth = window.innerWidth;
+  const onResize = () => {
+    if (window.innerWidth === lastWidth) return;
+    lastWidth = window.innerWidth;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (!scrollEl?.isConnected) {
+        window.removeEventListener('resize', onResize);
+        return;
+      }
+      applyScroll(false);
+    }, 180);
+  };
+  window.addEventListener('resize', onResize);
   scrollEl?.addEventListener('scroll', () => {
-    if (scrollEl) savedScroll = scrollEl.scrollTop;
+    if (!scrollEl) return;
+    savedScroll = scrollEl.scrollTop;
+    savedScrollLeft = scrollEl.scrollLeft;
   }, { passive: true });
 
   // Click empty slot → new event

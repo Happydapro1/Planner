@@ -346,6 +346,10 @@ document.addEventListener('keydown', (e) => {
   }
   if (meta && e.key.toLowerCase() === 's') {
     e.preventDefault();
+    if (!getSession()) {
+      toast('Sign in to sync your planner', { type: 'info' });
+      return;
+    }
     syncNow().catch(() => {});
     return;
   }

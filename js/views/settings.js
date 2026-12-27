@@ -578,7 +578,7 @@ export function renderSettings(root, state) {
           <div class="card-head"><h2>${icon('command')} Keyboard shortcuts</h2></div>
           <div class="shortcut-grid">
             <div><kbd>⌘</kbd><kbd>K</kbd><span>Command palette</span></div>
-            <div><kbd>1</kbd>–<kbd>7</kbd><span>Switch tabs (1 Planner … 7 Settings)</span></div>
+            <div><kbd>1</kbd>–<kbd>8</kbd><span>Switch tabs (1 Planner, 2 Bookings … 8 Settings)</span></div>
             <div><kbd>N</kbd><span>New event</span></div>
             <div><kbd>⇧</kbd><kbd>N</kbd><span>New task</span></div>
             <div><kbd>T</kbd><span>Jump to today</span></div>

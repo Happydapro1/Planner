@@ -2,16 +2,16 @@
 
 import * as store from './store.js?v=3';
 import { ICON, icon, toast, beep } from './ui.js';
-import { renderWeek, refreshWeekNow } from './views/week.js?v=25';
+import { renderWeek, refreshWeekNow } from './views/week.js?v=26';
 import { renderTasks } from './views/tasks.js?v=6';
 import { renderNotes } from './views/notes.js?v=14';
 import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=3';
 import { renderMusic, toggleMusicPlayback } from './views/music.js?v=8';
 import { renderStats } from './views/stats.js?v=3';
-import { renderSettings } from './views/settings.js?v=18';
-import { renderBooking } from './views/booking.js?v=8';
+import { renderSettings } from './views/settings.js?v=19';
+import { renderBooking } from './views/booking.js?v=9';
 import { initBookingCalendar } from './booking-calendar.js?v=1';
-import { openPalette, openShortcuts } from './palette.js?v=12';
+import { openPalette, openShortcuts } from './palette.js?v=13';
 import { openEventModal } from './event-modal.js?v=13';
 import { openTaskModal } from './task-modal.js?v=3';
 import { initAccount } from './account.js?v=16';
@@ -37,7 +37,7 @@ const NAV = [
   { id: 'stats', label: 'Insights', icon: 'chart' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
-const TAB_VIEWS = ['week', 'tasks', 'notes', 'focus', 'music', 'stats', 'settings'];
+const TAB_VIEWS = ['week', 'booking', 'tasks', 'notes', 'focus', 'music', 'stats', 'settings'];
 
 let lastView = null;
 
@@ -375,9 +375,21 @@ document.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (!meta && !e.altKey && /^[1-7]$/.test(e.key)) {
+  if (!meta && !e.altKey && /^[1-8]$/.test(e.key)) {
     e.preventDefault();
-    store.setUi({ view: TAB_VIEWS[Number(e.key) - 1] });
+    const target = TAB_VIEWS[Number(e.key) - 1];
+    if (target === 'booking' && store.get().ui.bookSlug) {
+      store.setUi({ view: 'booking', bookSlug: '' });
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('book');
+        window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
+      } catch {
+        /* ignore URL errors */
+      }
+    } else {
+      store.setUi({ view: target });
+    }
     closeSidebar();
   } else if (e.key === '?') {
     e.preventDefault();

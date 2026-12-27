@@ -211,7 +211,7 @@ function searchRecords(query) {
 export function openShortcuts() {
   const rows = [
     ['⌘ K', 'Command palette'],
-    ['1…7', 'Switch tabs: Planner, Tasks, Notes, Focus, Music, Insights, Settings'],
+    ['1…8', 'Switch tabs: Planner, Bookings, Tasks, Notes, Focus, Music, Insights, Settings'],
     ['N', 'New event'],
     ['⇧ N', 'New task'],
     ['T', 'Jump to today'],

@@ -8,7 +8,7 @@ import { renderNotes } from './views/notes.js?v=14';
 import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=3';
 import { renderMusic, toggleMusicPlayback } from './views/music.js?v=8';
 import { renderStats } from './views/stats.js?v=3';
-import { renderSettings } from './views/settings.js?v=19';
+import { renderSettings } from './views/settings.js?v=20';
 import { renderBooking } from './views/booking.js?v=9';
 import { initBookingCalendar } from './booking-calendar.js?v=1';
 import { openPalette, openShortcuts } from './palette.js?v=13';
@@ -346,10 +346,6 @@ document.addEventListener('keydown', (e) => {
   }
   if (meta && e.key.toLowerCase() === 's') {
     e.preventDefault();
-    if (!getSession()) {
-      toast('Sign in to sync your planner', { type: 'info' });
-      return;
-    }
     syncNow().catch(() => {});
     return;
   }

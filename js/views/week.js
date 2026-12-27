@@ -17,6 +17,9 @@ const HOUR_H = 56;
 const instByKey = new Map();
 let savedScroll = null;
 let savedScrollLeft = null;
+let savedPageScroll = null;
+let pageScrollEl = null;
+let pageScrollHandler = null;
 let liveRoot = null;
 let lastContext = '';
 let dragState = null;
@@ -276,6 +279,10 @@ export function renderWeek(root, state) {
     lastContext = context;
     savedScroll = null;
     savedScrollLeft = null;
+    savedPageScroll = null;
+  } else if (window.matchMedia('(max-width: 700px)').matches) {
+    const scroller = root.classList.contains('view') ? root : root.closest('.view');
+    if (scroller) savedPageScroll = scroller.scrollTop;
   }
 
   const range = isDay ? formatLongDate(start) : formatRange(start, end);
@@ -564,6 +571,15 @@ function mount(root, state, dates) {
 
   const restore = savedScroll;
   const restoreLeft = savedScrollLeft;
+  const pageScroll = root.classList.contains('view') ? root : root.closest('.view');
+  if (pageScroll && pageScroll !== pageScrollEl) {
+    if (pageScrollEl && pageScrollHandler) pageScrollEl.removeEventListener('scroll', pageScrollHandler);
+    pageScrollEl = pageScroll;
+    pageScrollHandler = () => {
+      if (window.matchMedia('(max-width: 700px)').matches) savedPageScroll = pageScroll.scrollTop;
+    };
+    pageScroll.addEventListener('scroll', pageScrollHandler, { passive: true });
+  }
   const applyScroll = (useRestore) => {
     if (!scrollEl) return;
     const daysCount = dates.length;
@@ -592,7 +608,18 @@ function mount(root, state, dates) {
         ? Math.max(s.dayStart, nowMin - 60)
         : Math.max(s.dayStart, 8 * 60);
       const target = ((anchor - s.dayStart) / 60) * HOUR_H - 18;
-      scrollEl.scrollTop = Math.max(0, target);
+      if (narrow && pageScroll && gridEl) {
+        // Phones scroll the page so the whole planner is reachable.
+        scrollEl.scrollTop = 0;
+        const offset = gridEl.getBoundingClientRect().top - pageScroll.getBoundingClientRect().top + pageScroll.scrollTop;
+        const targetPage = Math.max(0, offset + Math.max(0, target));
+        pageScroll.scrollTop = targetPage;
+        setTimeout(() => {
+          if (scrollEl.isConnected && window.matchMedia('(max-width: 700px)').matches) pageScroll.scrollTop = targetPage;
+        }, 0);
+      } else {
+        scrollEl.scrollTop = Math.max(0, target);
+      }
       // Start on today: centred for three-day phone view, otherwise nearest edge.
       if (colW) {
         const show = Math.min(3, daysCount);
@@ -602,10 +629,18 @@ function mount(root, state, dates) {
         scrollEl.scrollLeft = 0;
       }
     } else {
-      scrollEl.scrollTop = restore;
+      scrollEl.scrollTop = narrow ? 0 : restore;
       scrollEl.scrollLeft = restoreLeft || 0;
+      if (narrow && pageScroll && savedPageScroll != null) {
+        pageScroll.scrollTop = savedPageScroll;
+      }
     }
-    savedScroll = scrollEl.scrollTop;
+    if (narrow) {
+      savedScroll = 0;
+      savedPageScroll = pageScroll ? pageScroll.scrollTop : 0;
+    } else {
+      savedScroll = scrollEl.scrollTop;
+    }
     savedScrollLeft = scrollEl.scrollLeft;
   };
   applyScroll(restore != null);
@@ -627,8 +662,8 @@ function mount(root, state, dates) {
   window.addEventListener('resize', onResize);
   scrollEl?.addEventListener('scroll', () => {
     if (!scrollEl) return;
-    savedScroll = scrollEl.scrollTop;
     savedScrollLeft = scrollEl.scrollLeft;
+    if (!window.matchMedia('(max-width: 700px)').matches) savedScroll = scrollEl.scrollTop;
   }, { passive: true });
 
   // Click empty slot → new event

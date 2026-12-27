@@ -103,14 +103,54 @@ function deviceWhen(value) {
   return date.toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
+function deviceProfile(userAgent) {
+  const ua = String(userAgent || '');
+  const ipad = /iPad/i.test(ua) || (/Macintosh/i.test(ua) && /Mobile/i.test(ua));
+  const iphone = /iPhone|iPod/i.test(ua);
+  const android = /Android/i.test(ua);
+  const androidTablet = android && !/Mobile/i.test(ua);
+  let os = 'Unknown OS';
+  let match = ua.match(/OS (\d+(?:[._]\d+){0,2})/);
+  if (ipad || iphone) {
+    os = match ? `iOS ${match[1].replace(/_/g, '.')}` : 'iOS';
+  } else if (android) {
+    match = ua.match(/Android\s+([\d.]+)/i);
+    os = match ? `Android ${match[1]}` : 'Android';
+  } else if (/CrOS/i.test(ua)) {
+    os = 'ChromeOS';
+  } else if (/Windows NT/i.test(ua)) {
+    match = ua.match(/Windows NT ([\d.]+)/i);
+    const names = { '10.0': 'Windows 10 or 11', '6.3': 'Windows 8.1', '6.2': 'Windows 8', '6.1': 'Windows 7' };
+    os = (match && names[match[1]]) || 'Windows';
+  } else if (/Mac OS X|Macintosh/i.test(ua)) {
+    match = ua.match(/Mac OS X ([\d_]+)/i);
+    os = match ? `macOS ${match[1].replace(/_/g, '.')}` : 'macOS';
+  } else if (/Linux/i.test(ua)) {
+    os = 'Linux';
+  }
+  let type = 'Device';
+  if (iphone || (android && !androidTablet)) type = 'Phone';
+  else if (ipad || androidTablet) type = 'Tablet';
+  else if (/Macintosh|Mac OS X|CrOS/i.test(ua)) type = 'Laptop';
+  else if (/Windows|Linux/i.test(ua)) type = 'PC';
+  return { type, os };
+}
+
 function devicesMarkup() {
   if (devices.items.length) {
     const currentId = getDeviceInfo().device_id;
     return devices.items.map((d) => {
       const current = d.device_id === currentId;
+      const profile = deviceProfile(d.user_agent);
+      const ip = String(d.last_ip_address || d.ip_address || '').trim();
       return `<div class="device-item">
         <div class="device-main">
           <div class="device-title">${icon('check')}<strong>${esc(d.label || 'Unknown device')}</strong>${current ? '<span class="device-current">This device</span>' : ''}</div>
+          <div class="device-facts">
+            <span><em>Type</em><strong>${esc(profile.type)}</strong></span>
+            <span><em>OS</em><strong>${esc(profile.os)}</strong></span>
+            <span><em>IP address</em><strong>${esc(ip || 'Not recorded yet')}</strong></span>
+          </div>
           <span class="device-meta">Added ${esc(deviceWhen(d.created_at))} · Last used ${esc(deviceWhen(d.last_used_at))}</span>
         </div>
         <button type="button" class="btn btn-sm btn-ghost device-remove" data-remove-device="${esc(d.id)}" data-device-id="${esc(d.device_id || '')}" ${devices.busy ? 'disabled' : ''}>${icon('trash')} Remove</button>
@@ -167,7 +207,7 @@ function bindDeviceButtons(scope) {
 }
 
 function devicesSignature(list) {
-  return JSON.stringify((Array.isArray(list) ? list : []).map((d) => [d.id, d.device_id, d.label, d.created_at, d.last_used_at]));
+  return JSON.stringify((Array.isArray(list) ? list : []).map((d) => [d.id, d.device_id, d.label, d.user_agent, d.ip_address, d.last_ip_address, d.created_at, d.last_used_at]));
 }
 
 function refreshDevices(uid) {

@@ -1,3 +1,32 @@
+/* Booking search: input wrapper with a small clear (x) button at the end. */
+.booking-search-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.booking-search-field .input { flex: 1 1 auto; width: 100%; min-width: 0; padding-right: 38px; }
+.booking-search-clear {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.booking-search-clear:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.booking-search-clear .ico { font-size: 14px; }
+.booking-search-clear[hidden] { display: none; }
+
 /* Phone fixes for the planner: header alignment, toolbar layout and touch sizes. */
 
 @media screen {
@@ -73,6 +102,33 @@
   .ev { left: 2px; right: 2px; padding: 4px 4px 4px 7px; }
   .ev-cat { display: none; }
   .ev-title { font-size: 11px; }
+
+  /* Planner on a phone: scroll the page down to see all hours. */
+  .view.is-fill {
+    display: block;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+  .view.is-fill > .page {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: visible;
+  }
+  .page-week { gap: 10px; }
+  .week-layout { display: block; flex: none; min-height: 0; }
+  .week-shell { display: block; flex: none; }
+  .week-scroll {
+    flex: none;
+    height: auto;
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .agenda-shell { flex: none; overflow: visible; }
 }
 
 @media (max-width: 480px) {
@@ -195,4 +251,8 @@
   /* My devices list in Settings. */
   .device-item { flex-direction: column; align-items: stretch; gap: 7px; }
   .device-remove { width: 100%; justify-content: center; min-height: 36px; }
+
+  /* Clear button in the booking search bar. */
+  .booking-search-field .input { padding-right: 42px; }
+  .booking-search-clear { right: 3px; width: 34px; height: 34px; }
 }

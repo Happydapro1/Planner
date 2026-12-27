@@ -92,7 +92,7 @@
 .modal-forgot .forgot-links { margin-top: 14px; gap: 12px 18px; }
 .modal-forgot .forgot-links .link-btn { font-size: 13px; }
 @media (max-width: 560px) {
-  .modal-forgot .modal-head { padding: 16px 16px 16px 0; }
+  .modal-forgot .modal-head { padding: 16px 16px 0; }
   .modal-forgot .modal-body { padding: 13px 16px 16px; }
   .modal-forgot .modal-title { font-size: 19px; }
   .modal-forgot .modal-subtitle { font-size: 13px; }

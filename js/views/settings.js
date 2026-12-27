@@ -8,6 +8,7 @@ import {
   getSession, updateDisplayName, updateAvatar, normalizeDisplayName, displayNameError, signOut, deleteAccount,
   getTwoFactorStatus, setTwoFactorEnabled, listTrustedDevices, removeTrustedDevice, getDeviceInfo, forgetTrustedDevice,
 } from '../auth.js?v=10';
+import { openForgotPasswordModal } from '../account.js?v=17';
 import {
   dateKey, parseKey, timeInputValue, parseTimeValue, downloadFile, readFileText,
   esc, pad2, addDays, DAY_NAMES, formatLongDate,
@@ -643,6 +644,7 @@ export function renderSettings(root, state) {
                   <div class="device-list" data-device-list>${devicesMarkup()}</div>
                 </div>
                 <div class="data-actions">
+                  <button type="button" class="btn btn-sm btn-ghost" data-reset-password>${icon('reset')} Reset password</button>
                   <button type="button" class="btn btn-sm btn-ghost" data-account-logout>${icon('logout')} Log out</button>
                   <button type="button" class="btn btn-sm btn-danger-outline" data-delete-account>${icon('trash')} Delete account</button>
                 </div>
@@ -1117,6 +1119,12 @@ function mount(root) {
     if (!ok) return;
     store.resetAll(false);
     toast('Planner reset', { type: 'success' });
+  });
+
+  root.querySelector('[data-reset-password]')?.addEventListener('click', () => {
+    const session = getSession();
+    if (!session || !session.user) return;
+    openForgotPasswordModal(session.user.email || '');
   });
 
   root.querySelector('[data-account-logout]')?.addEventListener('click', async () => {

@@ -1,0 +1,27 @@
+name: Patch settings JS
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Apply edits
+        run: node .github/patch-settings.mjs
+      - name: Check syntax
+        run: cp js/views/settings.js /tmp/settings.mjs && node --check /tmp/settings.mjs
+      - name: Verify hash and commit
+        run: |
+          test "$(git hash-object js/views/settings.js)" = "cd1bb227913d2ce761a93de5798a7ea1a25fa220"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add js/views/settings.js
+          git commit -m "Add Reset password to Account settings"
+          git push

@@ -28,6 +28,11 @@ let nameUnlocked = false;
 let twoFactor = { userId: undefined, enabled: false, loaded: false, busy: false, error: false };
 let devices = { userId: undefined, loaded: false, busy: false, error: false, items: [] };
 let devicesRequest = 0;
+let devicesFetching = false;
+let devicesRoot = null;
+let devicesPollTimer = null;
+let devicesPollUser = '';
+const DEVICES_POLL_MS = 3000;
 
 const USER_AVATAR_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0114 0"/></svg>`;
 
@@ -99,28 +104,27 @@ function deviceWhen(value) {
 }
 
 function devicesMarkup() {
-  if (devices.error) {
-    return `<p class="device-list-note">Could not load devices. <button type="button" class="link-btn" data-devices-retry>Try again</button></p>`;
+  if (devices.items.length) {
+    const currentId = getDeviceInfo().device_id;
+    return devices.items.map((d) => {
+      const current = d.device_id === currentId;
+      return `<div class="device-item">
+        <div class="device-main">
+          <div class="device-title">${icon('check')}<strong>${esc(d.label || 'Unknown device')}</strong>${current ? '<span class="device-current">This device</span>' : ''}</div>
+          <span class="device-meta">Added ${esc(deviceWhen(d.created_at))} · Last used ${esc(deviceWhen(d.last_used_at))}</span>
+        </div>
+        <button type="button" class="btn btn-sm btn-ghost device-remove" data-remove-device="${esc(d.id)}" data-device-id="${esc(d.device_id || '')}" ${devices.busy ? 'disabled' : ''}>${icon('trash')} Remove</button>
+      </div>`;
+    }).join('');
   }
-  if (!devices.loaded) return '<p class="device-list-note">Loading devices…</p>';
-  if (!devices.items.length) {
-    return '<p class="device-list-note">No trusted devices yet. A device appears here after it passes two-factor login.</p>';
+  if (!devices.loaded && !devices.error) {
+    return '<p class="device-list-note">Loading devices…</p>';
   }
-  const currentId = getDeviceInfo().device_id;
-  return devices.items.map((d) => {
-    const current = d.device_id === currentId;
-    return `<div class="device-item">
-      <div class="device-main">
-        <div class="device-title">${icon('check')}<strong>${esc(d.label || 'Unknown device')}</strong>${current ? '<span class="device-current">This device</span>' : ''}</div>
-        <span class="device-meta">Added ${esc(deviceWhen(d.created_at))} · Last used ${esc(deviceWhen(d.last_used_at))}</span>
-      </div>
-      <button type="button" class="btn btn-sm btn-ghost device-remove" data-remove-device="${esc(d.id)}" data-device-id="${esc(d.device_id || '')}" ${devices.busy ? 'disabled' : ''}>${icon('trash')} Remove</button>
-    </div>`;
-  }).join('');
+  return `<p class="device-list-note">No trusted devices yet.${twoFactor.loaded && twoFactor.enabled ? ' A device appears here after it passes two-factor login.' : ''}</p>`;
 }
 
 function paintDevices(root) {
-  const scope = root && root.isConnected ? root : document;
+  const scope = root && root.isConnected ? root : (devicesRoot && devicesRoot.isConnected ? devicesRoot : document);
   const box = scope.querySelector('[data-device-list]');
   if (!box) return;
   box.innerHTML = devicesMarkup();
@@ -160,40 +164,81 @@ function bindDeviceButtons(scope) {
       }
     });
   });
-  const retry = scope.querySelector('[data-devices-retry]');
-  if (retry && !retry.dataset.bound) {
-    retry.dataset.bound = '1';
-    retry.addEventListener('click', () => {
-      if (devices.busy) return;
-      devices.error = false;
-      devices.loaded = false;
-      paintDevices(scope);
-      loadDevices(devices.userId, scope);
-    });
-  }
 }
 
-function loadDevices(uid, root) {
-  if (!uid) return;
+function devicesSignature(list) {
+  return JSON.stringify((Array.isArray(list) ? list : []).map((d) => [d.id, d.device_id, d.label, d.created_at, d.last_used_at]));
+}
+
+function refreshDevices(uid) {
+  if (!uid || devices.userId !== uid) return;
   const request = ++devicesRequest;
-  devices.busy = true;
+  devicesFetching = true;
   listTrustedDevices()
     .then((items) => {
       if (devices.userId !== uid || request !== devicesRequest) return;
+      const changed = !devices.loaded || devices.error || devicesSignature(items) !== devicesSignature(devices.items);
       devices.items = items;
       devices.loaded = true;
       devices.error = false;
+      if (changed) paintDevices(devicesRoot);
     })
     .catch(() => {
       if (devices.userId !== uid || request !== devicesRequest) return;
+      // A failed check never shows an error. Keep the last list, or show the plain empty note.
+      const changed = !devices.error;
       devices.error = true;
+      if (changed && !devices.items.length) paintDevices(devicesRoot);
     })
     .finally(() => {
-      if (devices.userId !== uid || request !== devicesRequest) return;
-      devices.busy = false;
-      paintDevices(root);
+      if (request === devicesRequest) devicesFetching = false;
     });
 }
+
+function stopDevicesPoll() {
+  if (devicesPollTimer) clearInterval(devicesPollTimer);
+  devicesPollTimer = null;
+  devicesPollUser = '';
+}
+
+function startDevicesPoll(uid) {
+  if (!uid) {
+    stopDevicesPoll();
+    return;
+  }
+  if (devicesPollTimer && devicesPollUser === uid) return;
+  stopDevicesPoll();
+  devicesPollUser = uid;
+  devicesPollTimer = setInterval(() => {
+    if (document.hidden) return;
+    if (store.get().ui.view !== 'settings') {
+      stopDevicesPoll();
+      return;
+    }
+    const current = getSession();
+    if (!current || !current.user || String(current.user.id) !== String(uid)) {
+      stopDevicesPoll();
+      return;
+    }
+    if (devices.busy || devicesFetching || document.querySelector('.modal-backdrop')) return;
+    refreshDevices(uid);
+  }, DEVICES_POLL_MS);
+}
+
+function nudgeDevices() {
+  if (document.hidden || store.get().ui.view !== 'settings') return;
+  const current = getSession();
+  const uid = current && current.user ? String(current.user.id) : '';
+  if (!uid || uid !== devices.userId || devices.busy || devicesFetching) return;
+  if (document.querySelector('.modal-backdrop')) return;
+  refreshDevices(uid);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) nudgeDevices();
+});
+window.addEventListener('focus', nudgeDevices);
+window.addEventListener('pageshow', nudgeDevices);
 
 function icsEscape(value) {
   return String(value || '')
@@ -729,6 +774,7 @@ function mount(root) {
         twoFactor.error = false;
         twoFactor.busy = false;
         paintTwoFactor(root);
+        paintDevices(root);
       }).catch(() => {
         if (twoFactor.userId !== uid) return;
         twoFactor.error = true;
@@ -745,12 +791,17 @@ function mount(root) {
         const saved = await setTwoFactorEnabled(next);
         twoFactor.enabled = saved;
         paintTwoFactor(root);
+        devicesRequest += 1;
+        devicesFetching = false;
         devices.loaded = false;
         devices.error = false;
         devices.busy = false;
         devices.items = [];
         paintDevices(root);
-        if (twoFactor.userId) loadDevices(twoFactor.userId, root);
+        if (twoFactor.userId) {
+          refreshDevices(twoFactor.userId);
+          startDevicesPoll(twoFactor.userId);
+        }
         toast(saved
           ? 'Two-factor authentication is on. New devices get a 6-digit code by email.'
           : 'Two-factor authentication is off.', { type: 'success', duration: 5000 });
@@ -764,8 +815,14 @@ function mount(root) {
     });
   }
 
+  devicesRoot = root;
   bindDeviceButtons(root);
-  if (twoFactor.userId) loadDevices(twoFactor.userId, root);
+  if (twoFactor.userId) {
+    if (!devices.loaded || devices.error) refreshDevices(twoFactor.userId);
+    startDevicesPoll(twoFactor.userId);
+  } else {
+    stopDevicesPoll();
+  }
 
   root.querySelectorAll('[data-toggle]').forEach((btn) => {
     btn.addEventListener('click', async () => {

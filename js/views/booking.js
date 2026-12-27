@@ -442,7 +442,7 @@ function hostMarkup(session) {
         <div class="card-head booking-card-head">
           <h2>${icon('tasks')} Confirmed bookings</h2>
           <div class="booking-card-actions">
-            <button type="button" class="btn btn-sm btn-primary booking-clear-all-btn" data-clear-all-bookings ${clearingAll || !hasVisibleBookings ? 'disabled' : ''} title="Remove all bookings from your list. Search by ID, email address or date to restore one while it is still upcoming.">${icon('trash')} ${clearingAll ? 'Clearing…' : 'Clear all'}</button>
+            <button type="button" class="btn btn-sm btn-ghost booking-clear-all-btn" data-clear-all-bookings ${clearingAll || !hasVisibleBookings ? 'disabled' : ''} title="Remove all bookings from your list. Search by ID, email address or date to restore one while it is still upcoming.">${icon('trash')} ${clearingAll ? 'Clearing…' : 'Clear all'}</button>
             <button type="button" class="btn btn-sm btn-ghost" data-refresh-bookings>${icon('reset')} Refresh</button>
           </div>
         </div>

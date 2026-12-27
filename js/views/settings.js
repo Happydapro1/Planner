@@ -6,7 +6,7 @@ import { importIcsFile } from '../ics.js?v=4';
 import { getLocalBackups, restoreBackup } from '../backup.js?v=2';
 import {
   getSession, updateDisplayName, updateAvatar, normalizeDisplayName, displayNameError, signOut, deleteAccount,
-  getTwoFactorStatus, setTwoFactorEnabled,
+  getTwoFactorStatus, setTwoFactorEnabled, listTrustedDevices, removeTrustedDevice, getDeviceInfo, forgetTrustedDevice,
 } from '../auth.js?v=10';
 import {
   dateKey, parseKey, timeInputValue, parseTimeValue, downloadFile, readFileText,
@@ -26,6 +26,8 @@ const REMINDER_OPTIONS = [
 
 let nameUnlocked = false;
 let twoFactor = { userId: undefined, enabled: false, loaded: false, busy: false, error: false };
+let devices = { userId: undefined, loaded: false, busy: false, error: false, items: [] };
+let devicesRequest = 0;
 
 const USER_AVATAR_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0114 0"/></svg>`;
 
@@ -71,7 +73,7 @@ function fileToAvatarDataUrl(file) {
 
 function twoFactorHintText(on) {
   return on
-    ? 'On · Our server emails a 6-digit code when you log in with your password'
+    ? 'On · Email code on new devices. Trusted devices skip it'
     : 'Off · Email a 6-digit code when you log in with your password';
 }
 
@@ -88,6 +90,109 @@ function paintTwoFactor(root) {
       ? 'Could not load 2FA status. Reopen Settings to try again.'
       : (twoFactor.loaded ? twoFactorHintText(twoFactor.enabled) : 'Loading…');
   }
+}
+
+function deviceWhen(value) {
+  const date = new Date(value || '');
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+function devicesMarkup() {
+  if (devices.error) {
+    return `<p class="device-list-note">Could not load devices. <button type="button" class="link-btn" data-devices-retry>Try again</button></p>`;
+  }
+  if (!devices.loaded) return '<p class="device-list-note">Loading devices…</p>';
+  if (!devices.items.length) {
+    return '<p class="device-list-note">No trusted devices yet. A device appears here after it passes two-factor login.</p>';
+  }
+  const currentId = getDeviceInfo().device_id;
+  return devices.items.map((d) => {
+    const current = d.device_id === currentId;
+    return `<div class="device-item">
+      <div class="device-main">
+        <div class="device-title">${icon('check')}<strong>${esc(d.label || 'Unknown device')}</strong>${current ? '<span class="device-current">This device</span>' : ''}</div>
+        <span class="device-meta">Added ${esc(deviceWhen(d.created_at))} · Last used ${esc(deviceWhen(d.last_used_at))}</span>
+      </div>
+      <button type="button" class="btn btn-sm btn-ghost device-remove" data-remove-device="${esc(d.id)}" data-device-id="${esc(d.device_id || '')}" ${devices.busy ? 'disabled' : ''}>${icon('trash')} Remove</button>
+    </div>`;
+  }).join('');
+}
+
+function paintDevices(root) {
+  const scope = root && root.isConnected ? root : document;
+  const box = scope.querySelector('[data-device-list]');
+  if (!box) return;
+  box.innerHTML = devicesMarkup();
+  bindDeviceButtons(scope);
+}
+
+function bindDeviceButtons(scope) {
+  scope.querySelectorAll('[data-remove-device]').forEach((btn) => {
+    if (btn.dataset.bound) return;
+    btn.dataset.bound = '1';
+    btn.addEventListener('click', async () => {
+      if (devices.busy) return;
+      const id = btn.dataset.removeDevice;
+      const deviceId = btn.dataset.deviceId || '';
+      const isThis = deviceId === getDeviceInfo().device_id;
+      const ok = await confirmDialog({
+        title: 'Remove this device?',
+        message: isThis
+          ? 'This device must pass two-factor login again the next time you log in with your password.'
+          : 'That device must pass two-factor login again the next time it logs in with your password.',
+        confirmText: 'Remove device',
+        danger: true,
+      });
+      if (!ok) return;
+      devices.busy = true;
+      paintDevices(scope);
+      try {
+        await removeTrustedDevice(id);
+        if (isThis) forgetTrustedDevice();
+        devices.items = devices.items.filter((d) => d.id !== id);
+        toast(isThis ? 'Device removed. This device needs a 2FA code on next login.' : 'Device removed', { type: 'success', duration: 4500 });
+      } catch (err) {
+        toast((err && err.message) || 'Could not remove the device. Try again.', { type: 'warn' });
+      } finally {
+        devices.busy = false;
+        paintDevices(scope);
+      }
+    });
+  });
+  const retry = scope.querySelector('[data-devices-retry]');
+  if (retry && !retry.dataset.bound) {
+    retry.dataset.bound = '1';
+    retry.addEventListener('click', () => {
+      if (devices.busy) return;
+      devices.error = false;
+      devices.loaded = false;
+      paintDevices(scope);
+      loadDevices(devices.userId, scope);
+    });
+  }
+}
+
+function loadDevices(uid, root) {
+  if (!uid) return;
+  const request = ++devicesRequest;
+  devices.busy = true;
+  listTrustedDevices()
+    .then((items) => {
+      if (devices.userId !== uid || request !== devicesRequest) return;
+      devices.items = items;
+      devices.loaded = true;
+      devices.error = false;
+    })
+    .catch(() => {
+      if (devices.userId !== uid || request !== devicesRequest) return;
+      devices.error = true;
+    })
+    .finally(() => {
+      if (devices.userId !== uid || request !== devicesRequest) return;
+      devices.busy = false;
+      paintDevices(root);
+    });
 }
 
 function icsEscape(value) {
@@ -182,6 +287,9 @@ export function renderSettings(root, state) {
   const securityUid = session && session.user ? String(session.user.id) : '';
   if (twoFactor.userId !== securityUid) {
     twoFactor = { userId: securityUid, enabled: false, loaded: false, busy: false, error: false };
+  }
+  if (devices.userId !== securityUid) {
+    devices = { userId: securityUid, loaded: false, busy: false, error: false, items: [] };
   }
   const html = `
     <section class="page page-settings">
@@ -442,6 +550,13 @@ export function renderSettings(root, state) {
                     <span class="switch-knob"></span>
                   </button>
                 </div>
+                <div class="device-block">
+                  <div class="device-block-head">
+                    <strong>My devices</strong>
+                    <small>Devices that passed two-factor login do not ask for a code again. Remove one to ask for a code on its next login.</small>
+                  </div>
+                  <div class="device-list" data-device-list>${devicesMarkup()}</div>
+                </div>
                 <div class="data-actions">
                   <button type="button" class="btn btn-sm btn-ghost" data-account-logout>${icon('logout')} Log out</button>
                   <button type="button" class="btn btn-sm btn-danger-outline" data-delete-account>${icon('trash')} Delete account</button>
@@ -630,8 +745,14 @@ function mount(root) {
         const saved = await setTwoFactorEnabled(next);
         twoFactor.enabled = saved;
         paintTwoFactor(root);
+        devices.loaded = false;
+        devices.error = false;
+        devices.busy = false;
+        devices.items = [];
+        paintDevices(root);
+        if (twoFactor.userId) loadDevices(twoFactor.userId, root);
         toast(saved
-          ? 'Two-factor authentication is on. You will get a 6-digit code by email when you log in with your password.'
+          ? 'Two-factor authentication is on. New devices get a 6-digit code by email.'
           : 'Two-factor authentication is off.', { type: 'success', duration: 5000 });
       } catch (err) {
         paintTwoFactor(root);
@@ -642,6 +763,9 @@ function mount(root) {
       }
     });
   }
+
+  bindDeviceButtons(root);
+  if (twoFactor.userId) loadDevices(twoFactor.userId, root);
 
   root.querySelectorAll('[data-toggle]').forEach((btn) => {
     btn.addEventListener('click', async () => {

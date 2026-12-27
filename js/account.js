@@ -23,7 +23,7 @@ const POLICIES = {
   privacy: {
     title: 'Privacy Policy',
     body: `<p>Your planner data is saved in this browser. If you create an account, your email, display name and planner data are stored in Supabase so you can sync across devices. You can delete your account and cloud data from Settings > Danger zone.</p>
-      <p>Your password is handled by Supabase Auth. Tempo does not see or store your password in readable form. Password reset links are sent by email through EmailJS. Password change alerts are sent by Supabase. When two-factor authentication is on, our server makes a 6-digit login code and sends it with EmailJS. The code is not shown in your browser. You can turn two-factor authentication on or off in Settings.</p>
+      <p>Your password is handled by Supabase Auth. Tempo does not see or store your password in readable form. Password reset links are sent by email through EmailJS. Password change alerts are sent by Supabase. When two-factor authentication is on, our server makes a 6-digit login code and sends it with EmailJS. The code is not shown in your browser. After you pass two-factor login, this device is saved as a trusted device so you do not need a code again. You can remove it in Settings under My devices. Trusted devices are removed after suspicious activity, such as a password reset or too many wrong codes. You can turn two-factor authentication on or off in Settings.</p>
       <p>Tempo uses Google Analytics to count visits and see how pages are used. Google Analytics sets cookies and collects usage data. It does not collect your planner data, notes or tasks.</p>
       <p>Your data is only visible to your own account. We do not sell your data or use it for ads.</p>`,
   },
@@ -181,7 +181,7 @@ function showPolicy(panel, key) {
   panel.scrollIntoView({ block: 'nearest' });
 }
 
-function openForgotPasswordModal(prefillEmail = '') {
+export function openForgotPasswordModal(prefillEmail = '') {
   let email = cleanText(prefillEmail).toLowerCase();
   const modal = openModal({
     title: 'Reset your password',

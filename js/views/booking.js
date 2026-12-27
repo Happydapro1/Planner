@@ -442,7 +442,7 @@ function hostMarkup(session) {
         <div class="card-head booking-card-head">
           <h2>${icon('tasks')} Confirmed bookings</h2>
           <div class="booking-card-actions">
-            <button type="button" class="btn btn-sm btn-ghost booking-clear-all-btn" data-clear-all-bookings ${clearingAll || !hasVisibleBookings ? 'disabled' : ''} title="Remove all bookings from your list. Search by ID, email address or date to restore one while it is still upcoming.">${icon('trash')} ${clearingAll ? 'Clearing…' : 'Clear all'}</button>
+            <button type="button" class="btn btn-sm btn-primary booking-clear-all-btn" data-clear-all-bookings ${clearingAll || !hasVisibleBookings ? 'disabled' : ''} title="Remove all bookings from your list. Search by ID, email address or date to restore one while it is still upcoming.">${icon('trash')} ${clearingAll ? 'Clearing…' : 'Clear all'}</button>
             <button type="button" class="btn btn-sm btn-ghost" data-refresh-bookings>${icon('reset')} Refresh</button>
           </div>
         </div>
@@ -453,7 +453,10 @@ function hostMarkup(session) {
               <option value="email" ${searchMode === 'email' ? 'selected' : ''}>Email address</option>
               <option value="date" ${searchMode === 'date' ? 'selected' : ''}>Date</option>
             </select>
-            <input class="input" type="${searchType}" data-booking-search placeholder="${esc(searchPlaceholder)}" aria-label="${searchLabel}" value="${esc(searchQuery)}" autocomplete="off" spellcheck="false">
+            <div class="booking-search-field">
+              <input class="input" type="${searchType}" data-booking-search placeholder="${esc(searchPlaceholder)}" aria-label="${searchLabel}" value="${esc(searchQuery)}" autocomplete="off" spellcheck="false">
+              <button type="button" class="booking-search-clear" data-clear-booking-search aria-label="Clear search" title="Clear search"${searchQuery ? '' : ' hidden'}>${icon('x')}</button>
+            </div>
             <button type="submit" class="btn" data-search-booking ${searching ? 'disabled' : ''}>${icon('search')} ${searching ? 'Searching…' : 'Search'}</button>
           </div>
           <p class="form-row-note">Search by booking ID, email address or date. Cleared a booking by mistake? Search it to restore it while the booking date is still upcoming.</p>
@@ -751,9 +754,25 @@ function mountHost(root, session) {
     searchError = '';
     refresh();
   });
-  root.querySelector('[data-booking-search]')?.addEventListener('input', (e) => {
+  const searchInput = root.querySelector('[data-booking-search]');
+  const searchClear = root.querySelector('[data-clear-booking-search]');
+  const syncSearchClear = () => {
+    if (searchClear) searchClear.hidden = !searchInput || !searchInput.value;
+  };
+  searchInput?.addEventListener('input', (e) => {
     searchQuery = e.target.value;
     if (searchError) searchError = '';
+    syncSearchClear();
+  });
+  searchClear?.addEventListener('click', () => {
+    searchQuery = '';
+    searchError = '';
+    if (searchInput) {
+      searchInput.value = '';
+      searchInput.focus();
+    }
+    syncSearchClear();
+    root.querySelector('.booking-search .form-error')?.remove();
   });
   root.querySelector('#booking-search-form')?.addEventListener('submit', (e) => {
     e.preventDefault();

@@ -1,0 +1,39 @@
+name: Music mini player and planner order
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Apply patch
+        run: |
+          node .github/patch-core.mjs
+          node .github/patch-music.mjs
+          printf '\n' >> css/ui-updates.css
+          cat .github/mini.css >> css/ui-updates.css
+          test "$(git hash-object js/views/week.js)" = "3605ca31ad92945a04e18437e51ab9c9434f6dba"
+          test "$(git hash-object js/month-view.js)" = "89229692359b8685eba37777f0a78fbb564864ef"
+          test "$(git hash-object js/views/music.js)" = "83b0a185e815ed5447551635cafbf3faae33d27d"
+          test "$(git hash-object js/account.js)" = "956db19b911a8ffa5ff013d888fc4d10f59205c2"
+          test "$(git hash-object js/app.js)" = "cbcdaab04cbd0a99fee92109204582a56e816feb"
+          test "$(git hash-object index.html)" = "b0e45a52c3615d973ec0569876c222386cb2cba8"
+          test "$(git hash-object sw.js)" = "aec0a1c8e14bd964f248fdbc751fdb1ebe2662bf"
+          test "$(git hash-object css/ui-updates.css)" = "e9d7b9eaa91e0b9f41331662383ca564f332741a"
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add js css index.html sw.js
+          git commit -m "Show mini music player on other tabs, allow Google signup without checkboxes, order planner Day Week Month"
+          git push

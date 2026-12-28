@@ -1,0 +1,81 @@
+/* ----------------------------------------------------------- mini player */
+
+function onMiniClick(e) {
+  if (e.target.closest('[data-mini-play]')) togglePlay();
+  else if (e.target.closest('[data-mini-prev]')) prevTrack();
+  else if (e.target.closest('[data-mini-next]')) nextTrack();
+  else if (e.target.closest('[data-mini-open]')) store.setUi({ view: 'music' });
+}
+
+function ensureMiniPlayer() {
+  if (miniEl && miniEl.isConnected) return miniEl;
+  miniEl = document.createElement('div');
+  miniEl.className = 'mini-music';
+  miniEl.setAttribute('data-mini-player', '');
+  miniEl.hidden = true;
+  miniEl.innerHTML = `
+    <div class="mini-progress" aria-hidden="true"><span data-mini-fill></span></div>
+    <button type="button" class="mini-now" data-mini-open title="Open Music" aria-label="Open Music tab">
+      <span class="mini-art" data-mini-art>${icon('music')}</span>
+      <span class="mini-meta">
+        <span class="mini-title" data-mini-title>Nothing playing</span>
+        <span class="mini-artist" data-mini-artist></span>
+      </span>
+    </button>
+    <div class="mini-controls">
+      <button type="button" class="icon-btn mini-btn" data-mini-prev title="Previous song" aria-label="Previous song">${icon('skipBack')}</button>
+      <button type="button" class="mini-play" data-mini-play title="Play" aria-label="Play">${icon('play')}</button>
+      <button type="button" class="icon-btn mini-btn" data-mini-next title="Next song" aria-label="Next song">${icon('skipForward')}</button>
+    </div>`;
+  miniEl.addEventListener('click', onMiniClick);
+  document.body.appendChild(miniEl);
+  return miniEl;
+}
+
+function paintMiniProgress(cur, dur) {
+  if (!miniEl) return;
+  const fill = miniEl.querySelector('[data-mini-fill]');
+  if (fill) fill.style.width = dur ? `${Math.min(100, (cur / dur) * 100)}%` : '0%';
+}
+
+function paintMini(track, playing) {
+  if (typeof document === 'undefined' || !document.body) return;
+  const root = rootRef;
+  const musicOpen = !!(root && root.isConnected && root.querySelector('[data-player]'));
+  if (!track || musicOpen) {
+    if (miniEl) miniEl.hidden = true;
+    document.body.classList.remove('has-mini-music');
+    return;
+  }
+  const el = ensureMiniPlayer();
+  el.hidden = false;
+  document.body.classList.add('has-mini-music');
+  const titleEl = el.querySelector('[data-mini-title]');
+  const artistEl = el.querySelector('[data-mini-artist]');
+  const artEl = el.querySelector('[data-mini-art]');
+  if (titleEl) titleEl.textContent = track.title;
+  if (artistEl) artistEl.textContent = `${track.artist}${queue.name ? ` · ${queue.name}` : ''}`;
+  if (artEl) {
+    artEl.style.backgroundImage = track.artwork ? `url("${track.artwork.replace(/"/g, '%22')}")` : '';
+    artEl.classList.toggle('has-art', !!track.artwork);
+  }
+  const playBtn = el.querySelector('[data-mini-play]');
+  if (playBtn) {
+    playBtn.innerHTML = playing ? icon('pause') : icon('play');
+    playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+    playBtn.title = playing ? 'Pause' : 'Play';
+  }
+  const prevBtn = el.querySelector('[data-mini-prev]');
+  const nextBtn = el.querySelector('[data-mini-next]');
+  if (prevBtn) prevBtn.disabled = !queue.tracks.length;
+  if (nextBtn) nextBtn.disabled = queue.tracks.length < 2;
+  const a = audio;
+  const dur = a && isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
+  paintMiniProgress(a ? Math.min(a.currentTime || 0, dur || 0) : 0, dur);
+}
+
+export function syncMusicMini() {
+  const track = queue.index >= 0 ? queue.tracks[queue.index] : null;
+  const playing = !!(track && audio && !audio.paused && !audio.ended);
+  paintMini(track, playing);
+}

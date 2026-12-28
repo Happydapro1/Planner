@@ -393,9 +393,9 @@ export function renderWeek(root, state) {
         <div class="week-meta">
           <input class="input input-sm date-jump" type="date" value="${dateKey(start)}" data-jump aria-label="Jump to date">
           <div class="segmented segmented-sm">
+            <button type="button" data-mode="day" class="${state.ui.view === 'day' ? 'is-active' : ''}">Day</button>
             <button type="button" data-mode="week" class="${state.ui.view === 'week' ? 'is-active' : ''}">Week</button>
             <button type="button" data-mode="month">Month</button>
-            <button type="button" data-mode="day" class="${state.ui.view === 'day' ? 'is-active' : ''}">Day</button>
             <button type="button" data-mode="agenda" class="${state.ui.view === 'agenda' ? 'is-active' : ''}">Agenda</button>
           </div>
           <button type="button" class="icon-btn ${state.ui.trayOpen ? 'is-on' : ''}" data-tray-toggle title="Toggle task tray">${icon('inbox')}</button>

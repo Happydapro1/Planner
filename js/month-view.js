@@ -103,8 +103,8 @@ export function renderMonth(root, state) {
         <div class="week-meta">
           <input class="input input-sm date-jump" type="date" value="${dateKey(anchor)}" data-month-jump aria-label="Jump to date">
           <div class="segmented segmented-sm">
-            <button type="button" data-month-mode="week">Week</button>
             <button type="button" data-month-mode="day">Day</button>
+            <button type="button" data-month-mode="week">Week</button>
             <button type="button" data-month-mode="month" class="is-active">Month</button>
             <button type="button" data-month-mode="agenda">Agenda</button>
           </div>

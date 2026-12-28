@@ -468,12 +468,10 @@ export function openAuthModal(initialTab = 'login', prefillEmail = '', notice = 
   const signupBtn = signupForm.querySelector('button[type="submit"]');
   const termBox = signupForm.elements.terms;
   const privacyBox = signupForm.elements.privacy;
-  const googleSignupBtn = el.querySelector('[data-pane="signup"] [data-google]');
   const signupConsentOk = () => !!(termBox && termBox.checked && privacyBox && privacyBox.checked);
   const syncSignupConsent = () => {
     const blocked = !signupConsentOk();
     if (signupBtn) signupBtn.disabled = blocked || !!signupBtn.dataset.label;
-    if (googleSignupBtn) googleSignupBtn.disabled = blocked || !!googleSignupBtn.dataset.label;
   };
   termBox?.addEventListener('change', syncSignupConsent);
   privacyBox?.addEventListener('change', syncSignupConsent);
@@ -584,16 +582,6 @@ export function openAuthModal(initialTab = 'login', prefillEmail = '', notice = 
       const pane = btn.closest('[data-pane]');
       const form = pane?.querySelector('form');
       showFormError(form, null);
-      if (pane && pane.dataset.pane === 'signup') {
-        if (!termBox?.checked) {
-          showFormError(signupForm, { field: 'terms', message: 'You must agree to the Terms of Service.' });
-          return;
-        }
-        if (!privacyBox?.checked) {
-          showFormError(signupForm, { field: 'privacy', message: 'You must agree to the Privacy Policy to create an account.' });
-          return;
-        }
-      }
       setButtonBusy(btn, true, 'Opening Google…');
       try {
         await signInWithGoogle();

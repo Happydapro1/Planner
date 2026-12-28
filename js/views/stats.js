@@ -110,10 +110,6 @@ export function renderStats(root, state) {
   const freeGaps = dates.map((d) => ({ date: d, gap: longestFreeGap(state, d) }));
   const bestGap = freeGaps.reduce((best, g) => (g.gap > best.gap ? g : best), freeGaps[0]);
 
-  const prevEnd = prevDates[prevDates.length - 1];
-  const prevFocusSessions = state.focusSessions.filter((x) => x.date >= dateKey(prevStart) && x.date <= dateKey(prevEnd));
-  const prevFocus = prevFocusSessions.reduce((sum, x) => sum + x.minutes, 0);
-  const prevDone = state.tasks.filter((t) => t.done && t.doneAt >= dateKey(prevStart) && t.doneAt <= dateKey(prevEnd)).length;
   const focusByDay = dates.map((d) => ({
     date: d,
     minutes: state.focusSessions.filter((x) => x.date === dateKey(d)).reduce((sum, x) => sum + x.minutes, 0),
@@ -122,12 +118,6 @@ export function renderStats(root, state) {
   const bestFocusDay = focusByDay.reduce((best, d) => (d.minutes > best.minutes ? d : best), focusByDay[0]);
   const activeDays = dates.filter((d) => focusByDay.some((f) => dateKey(f.date) === dateKey(d) && f.minutes > 0) || doneThisWeek.some((t) => t.doneAt === dateKey(d))).length;
   const focusShare = totalMinutes > 0 ? Math.round((focusMinutes / totalMinutes) * 100) : 0;
-  const targeted = byCat.filter((c) => c.target > 0);
-  const hitTarget = targeted.filter((c) => c.minutes >= c.target);
-  const nextStart = addDays(start, 7);
-  const nextDates = weekDates(nextStart, dates.length);
-  const nextEnd = nextDates[nextDates.length - 1];
-  const dueNextWeek = openTasks.filter((t) => t.due && t.due >= dateKey(nextStart) && t.due <= dateKey(nextEnd));
 
   const insights = [];
   if (busiest && busiest.minutes > 0) {
@@ -200,33 +190,6 @@ export function renderStats(root, state) {
       action: { label: 'Open planner', view: 'week' },
     });
   }
-
-  const focusTrend = focusMinutes === prevFocus
-    ? 'same as last week'
-    : `${focusMinutes > prevFocus ? '+' : '−'}${durationLabel(Math.abs(focusMinutes - prevFocus))} vs last week`;
-  const doneTrend = doneThisWeek.length === prevDone
-    ? 'same as last week'
-    : `${doneThisWeek.length > prevDone ? '+' : '−'}${Math.abs(doneThisWeek.length - prevDone)} vs last week`;
-  const scheduledTrend = delta === 0 ? 'same as last week' : `${delta > 0 ? '+' : '−'}${durationLabel(Math.abs(delta))} vs last week`;
-  const reviewSummary = `You scheduled <strong>${durationLabel(totalMinutes) || '0m'}</strong> (${scheduledTrend}), focused for <strong>${durationLabel(focusMinutes) || '0m'}</strong> (${focusTrend}), and finished <strong>${pluralize(doneThisWeek.length, 'task')}</strong> (${doneTrend}).`;
-  const wins = [];
-  if (doneThisWeek.length) wins.push(`${pluralize(doneThisWeek.length, 'task')} finished`);
-  if (focusMinutes > 0) wins.push(`${durationLabel(focusMinutes)} of focus in ${pluralize(focusSessions.length, 'session')}`);
-  if (targeted.length) wins.push(`${hitTarget.length} of ${targeted.length} category targets met`);
-  if (streak > 1) wins.push(`${streak}-day streak`);
-  if (!wins.length) wins.push('Add blocks and focus sessions to start your streak.');
-  const watch = [];
-  if (overdue.length) watch.push(`${pluralize(overdue.length, 'task')} past the due date`);
-  if (conflictPairs) watch.push(`${pluralize(conflictPairs, 'overlap')} in the timetable`);
-  if (behind.length) watch.push(`Below half target: ${behind.slice(0, 3).map((c) => esc(c.cat.name)).join(', ')}`);
-  if (!activeDays) watch.push('No activity logged this week yet.');
-  if (!watch.length) watch.push('Nothing needs attention. Good balance this week.');
-  const nextSteps = [];
-  if (overdue.length) nextSteps.push(`Reschedule ${pluralize(overdue.length, 'overdue task')}`);
-  if (openTasks.length) nextSteps.push(`${pluralize(openTasks.length, 'open task')} ready to place`);
-  if (dueNextWeek.length) nextSteps.push(`${pluralize(dueNextWeek.length, 'task')} due next week`);
-  if (bestGap && bestGap.gap >= 60) nextSteps.push(`${durationLabel(bestGap.gap)} open stretch on ${bestGap.date.toLocaleDateString(undefined, { weekday: 'long' })}`);
-  if (!nextSteps.length) nextSteps.push('Pick one goal and block time for it.');
 
   const html = `
     <section class="page page-stats">
@@ -400,33 +363,6 @@ export function renderStats(root, state) {
           </div>
         </div>
       </div>
-
-      <div class="card review-card">
-        <div class="card-head">
-          <h2>${icon('sparkles')} Weekly review</h2>
-          <span class="card-sub">${formatRange(start, end)}</span>
-        </div>
-        <p class="review-summary">${reviewSummary}</p>
-        <div class="review-grid">
-          <div class="review-block">
-            <h3>Wins</h3>
-            <ul>${wins.map((t) => `<li>${t}</li>`).join('')}</ul>
-          </div>
-          <div class="review-block">
-            <h3>Watch</h3>
-            <ul>${watch.map((t) => `<li>${t}</li>`).join('')}</ul>
-          </div>
-          <div class="review-block">
-            <h3>Next week</h3>
-            <ul>${nextSteps.map((t) => `<li>${t}</li>`).join('')}</ul>
-          </div>
-        </div>
-        <div class="review-actions">
-          <button type="button" class="btn btn-sm btn-primary" data-plan-next>${icon('calendar')} Plan next week</button>
-          <button type="button" class="btn btn-sm" data-goto="focus">${icon('timer')} Open focus</button>
-          <button type="button" class="btn btn-sm btn-ghost" data-goto="tasks">${icon('tasks')} Review tasks</button>
-        </div>
-      </div>
     </section>`;
 
   root.innerHTML = html;
@@ -447,11 +383,6 @@ function mount(root) {
   root.querySelector('[data-today]')?.addEventListener('click', () => {
     const state = store.get();
     store.setUi({ weekStart: dateKey(startOfWeek(new Date(), state.settings.weekStart)) });
-  });
-  root.querySelector('[data-plan-next]')?.addEventListener('click', () => {
-    const state = store.get();
-    const start = parseKey(state.ui.weekStart) || startOfWeek(new Date(), state.settings.weekStart);
-    store.setUi({ weekStart: dateKey(addDays(start, 7)), view: 'week' });
   });
   root.querySelectorAll('[data-goto]').forEach((btn) => {
     btn.addEventListener('click', () => store.setUi({ view: btn.dataset.goto }));

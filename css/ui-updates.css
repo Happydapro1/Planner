@@ -147,17 +147,6 @@
 /* Insights: two independent card columns, so cards stack without cross-row gaps. */
 .stats-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 
-/* Weekly review card on Insights. */
-.review-card { padding: 13px 15px; }
-.review-summary { margin: 0 0 11px; color: var(--text-2); font-size: 11.5px; line-height: 1.55; }
-.review-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.review-block { padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); min-width: 0; }
-.review-block h3 { margin-bottom: 5px; color: var(--muted); font-size: 9.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
-.review-block ul { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.review-block li { position: relative; padding-left: 11px; color: var(--text-2); font-size: 10.5px; line-height: 1.45; }
-.review-block li::before { content: ''; position: absolute; left: 0; top: .52em; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
-.review-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 11px; }
-
 /* Focus minutes per day in the Focus & habits card. */
 .focus-days-wrap { margin-top: 11px; }
 .focus-days-wrap h3 { margin-bottom: 7px; font-size: 9.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
@@ -174,10 +163,6 @@
 .focus-guide-list li { display: flex; gap: 8px; color: var(--text-2); font-size: 11px; line-height: 1.5; counter-increment: pomo; }
 .focus-guide-list li::before { content: counter(pomo); flex: none; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 9.5px; font-weight: 700; }
 .focus-guide-foot { margin-top: 9px; color: var(--muted); font-size: 10.5px; line-height: 1.5; }
-
-@media (max-width: 700px) {
-  .review-grid { grid-template-columns: minmax(0, 1fr); }
-}
 
 /* Holiday label in planner date boxes. */
 .day-head-holiday {

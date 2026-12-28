@@ -91,6 +91,7 @@ function baseUi() {
     view: 'week',
     weekStart: dateKey(startOfWeek(new Date(), 1)),
     dayDate: dateKey(new Date()),
+    monthDate: dateKey(new Date()),
     hiddenCats: [],
     noteDate: dateKey(new Date()),
     noteToday: '',

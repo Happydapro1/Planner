@@ -2,13 +2,14 @@
 
 import * as store from './store.js?v=3';
 import { ICON, icon, toast, beep } from './ui.js';
-import { renderWeek, refreshWeekNow } from './views/week.js?v=26';
+import { renderWeek, refreshWeekNow } from './views/week.js?v=27';
+import { renderMonth } from './month-view.js?v=1';
 import { renderTasks } from './views/tasks.js?v=6';
 import { renderNotes } from './views/notes.js?v=14';
 import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=4';
 import { renderMusic, toggleMusicPlayback } from './views/music.js?v=8';
 import { renderStats } from './views/stats.js?v=4';
-import { renderSettings } from './views/settings.js?v=23';
+import { renderSettings } from './views/settings.js?v=24';
 import { renderBooking } from './views/booking.js?v=9';
 import { initBookingCalendar } from './booking-calendar.js?v=1';
 import { openPalette, openShortcuts } from './palette.js?v=13';
@@ -28,7 +29,7 @@ const sidebar = document.getElementById('sidebar');
 const scrim = document.getElementById('sidebarScrim');
 
 const NAV = [
-  { id: 'week', match: ['week', 'day', 'agenda'], label: 'Planner', icon: 'calendar' },
+  { id: 'week', match: ['week', 'day', 'agenda', 'month'], label: 'Planner', icon: 'calendar' },
   { id: 'booking', label: 'Bookings', icon: 'external' },
   { id: 'tasks', label: 'Tasks', icon: 'tasks' },
   { id: 'notes', label: 'Notes', icon: 'note' },
@@ -180,6 +181,7 @@ function render() {
   viewRoot.classList.toggle('is-fill', planner);
   try {
     if (planner) renderWeek(viewRoot, state);
+    else if (view === 'month') renderMonth(viewRoot, state);
     else if (view === 'tasks') renderTasks(viewRoot, state);
     else if (view === 'notes') renderNotes(viewRoot, state);
     else if (view === 'focus') renderFocus(viewRoot, state);
@@ -226,15 +228,21 @@ function jumpToday() {
   store.setUi({
     weekStart: dateKey(startOfWeek(new Date(), s.weekStart)),
     dayDate: dateKey(new Date()),
-    view: ['day', 'agenda'].includes(store.get().ui.view) ? store.get().ui.view : 'week',
+    monthDate: dateKey(new Date()),
+    view: ['day', 'agenda', 'month'].includes(store.get().ui.view) ? store.get().ui.view : 'week',
   });
 }
 
 function navigateWeek(dir) {
   const state = store.get();
-  if (!['week', 'day', 'agenda', 'stats'].includes(state.ui.view)) return;
+  if (!['week', 'day', 'agenda', 'stats', 'month'].includes(state.ui.view)) return;
   if (state.ui.view === 'day') {
     store.setUi({ dayDate: dateKey(addDays(parseKey(state.ui.dayDate) || new Date(), dir)) });
+    return;
+  }
+  if (state.ui.view === 'month') {
+    const anchor = parseKey(state.ui.monthDate) || new Date();
+    store.setUi({ monthDate: dateKey(new Date(anchor.getFullYear(), anchor.getMonth() + dir, 1)) });
     return;
   }
   const start = parseKey(state.ui.weekStart) || startOfWeek(new Date(), state.settings.weekStart);
@@ -402,9 +410,9 @@ document.addEventListener('keydown', (e) => {
   } else if (e.key === 't' || e.key === 'T') {
     jumpToday();
   } else if (e.key === 'ArrowLeft') {
-    if (['week', 'day', 'agenda', 'stats'].includes(store.get().ui.view)) navigateWeek(-1);
+    if (['week', 'day', 'agenda', 'month', 'stats'].includes(store.get().ui.view)) navigateWeek(-1);
   } else if (e.key === 'ArrowRight') {
-    if (['week', 'day', 'agenda', 'stats'].includes(store.get().ui.view)) navigateWeek(1);
+    if (['week', 'day', 'agenda', 'month', 'stats'].includes(store.get().ui.view)) navigateWeek(1);
   }
 });
 

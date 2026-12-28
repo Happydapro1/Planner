@@ -178,3 +178,48 @@
 @media (max-width: 700px) {
   .review-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Holiday label in planner date boxes. */
+.day-head-holiday {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--accent);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+/* Month view. */
+.page-month { gap: 12px; }
+.month-card { padding: 10px 12px 12px; }
+.month-dow, .month-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.month-dow { padding-bottom: 6px; }
+.month-dow span { padding: 2px 6px; color: var(--muted); font-size: 9.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.month-cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; min-height: 92px; padding: 6px 6px 5px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); cursor: pointer; transition: border-color .12s var(--ease), background .12s var(--ease); }
+.month-cell:hover, .month-cell:focus-visible { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--panel-2); outline: none; }
+.month-cell.is-outside { background: transparent; opacity: .55; }
+.month-cell.is-weekend .month-daynum { color: var(--muted); }
+.month-cell.is-today { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.month-cell.is-today .month-daynum { color: var(--accent); }
+.month-cell-head { display: flex; align-items: baseline; gap: 4px; }
+.month-daynum { font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.month-cell-mon { color: var(--muted); font-size: 8.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.month-cell-holiday { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); font-size: 8.5px; font-weight: 600; line-height: 1.3; }
+.month-cell-events { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.month-ev { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--cat, var(--accent)) 16%, transparent); color: var(--text-2); font-size: 9px; line-height: 1.45; }
+.month-ev .dot { width: 4px; height: 4px; flex: none; border-radius: 50%; background: var(--cat, var(--accent)); }
+.month-ev span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.month-more { padding-left: 4px; color: var(--muted); font-size: 8.5px; }
+@media (max-width: 700px) {
+  .month-card { padding: 7px 6px 8px; }
+  .month-dow, .month-grid { gap: 3px; }
+  .month-dow span { padding: 2px 2px; font-size: 8.5px; }
+  .month-cell { min-height: 68px; padding: 4px 3px; }
+  .month-cell-holiday { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); font-size: 0; }
+  .month-ev { padding: 2px; background: none; }
+  .month-ev span { display: none; }
+  .month-ev .dot { width: 6px; height: 6px; }
+  .month-more { padding-left: 2px; font-size: 8px; }
+}

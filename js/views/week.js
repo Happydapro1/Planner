@@ -4,6 +4,7 @@ import * as store from '../store.js?v=3';
 import { icon, pageHead, toast } from '../ui.js';
 import { openEventModal } from '../event-modal.js?v=13';
 import { getSession } from '../auth.js?v=10';
+import { ensureHolidays, holidayLabel } from '../holidays.js?v=1';
 import { openTaskModal } from '../task-modal.js?v=3';
 import { scheduleTask } from '../schedule.js?v=3';
 import { bookingInstancesForDate } from '../booking-calendar.js?v=1';
@@ -27,6 +28,17 @@ let dragTaskId = null;
 let suppressClickUntil = 0;
 
 const DEFAULT_TITLE = document.title;
+let holidaysTick = false;
+
+function onHolidaysUpdated() {
+  if (holidaysTick) return;
+  holidaysTick = true;
+  setTimeout(() => {
+    holidaysTick = false;
+    const view = store.get().ui.view;
+    if (view === 'week' || view === 'day' || view === 'agenda') store.setUi({});
+  }, 0);
+}
 
 function instancesOnDate(state, date) {
   const own = store.instancesForDate(state, date);
@@ -267,6 +279,7 @@ export function renderWeek(root, state) {
   const isDay = state.ui.view === 'day';
   const isAgenda = state.ui.view === 'agenda';
   const dates = store.displayedDates(state);
+  ensureHolidays(Array.from(new Set(dates.map((d) => d.getFullYear()))), onHolidaysUpdated);
   const map = instancesMap(state, dates);
   const visible = (list) => list.filter((i) => !state.ui.hiddenCats.includes(i.event.catId));
   const totalMin = dates.reduce((sum, d) => sum + store.scheduledMinutes(visible(map[dateKey(d)])), 0);
@@ -316,11 +329,14 @@ export function renderWeek(root, state) {
     .map((d) => {
       const key = dateKey(d);
       const dayBlocks = visible(map[key]).length;
+      const holiday = holidayLabel(key);
+      const holidayHtml = holiday ? '<span class="day-head-holiday" title="' + esc(holiday) + '">' + esc(holiday) + '</span>' : '';
       return `
         <button type="button" class="day-head ${isToday(d) ? 'is-today' : ''}" data-goto-day="${key}"
           title="Open ${DAY_NAMES[d.getDay()]} ${formatShortDate(d)}">
           <span class="day-head-name">${isDay ? DAY_NAMES[d.getDay()] : DAY_SHORT[d.getDay()]}</span>
           <span class="day-head-date">${d.getDate()}</span>
+          ${holidayHtml}
           <span class="day-head-meta">${dayBlocks ? `${dayBlocks} block${dayBlocks === 1 ? '' : 's'}` : 'open'}</span>
         </button>`;
     })
@@ -378,6 +394,7 @@ export function renderWeek(root, state) {
           <input class="input input-sm date-jump" type="date" value="${dateKey(start)}" data-jump aria-label="Jump to date">
           <div class="segmented segmented-sm">
             <button type="button" data-mode="week" class="${state.ui.view === 'week' ? 'is-active' : ''}">Week</button>
+            <button type="button" data-mode="month">Month</button>
             <button type="button" data-mode="day" class="${state.ui.view === 'day' ? 'is-active' : ''}">Day</button>
             <button type="button" data-mode="agenda" class="${state.ui.view === 'agenda' ? 'is-active' : ''}">Agenda</button>
           </div>
@@ -503,6 +520,10 @@ function mount(root, state, dates) {
       const mode = btn.dataset.mode;
       const patch = { view: mode };
       if (mode === 'day' && !parseKey(state.ui.dayDate)) patch.dayDate = dateKey(new Date());
+      if (mode === 'month') {
+        const base = state.ui.view === 'day' ? parseKey(state.ui.dayDate) : parseKey(state.ui.weekStart);
+        patch.monthDate = dateKey(base || new Date());
+      }
       store.setUi(patch);
     });
   });

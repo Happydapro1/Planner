@@ -216,10 +216,10 @@ function devicesMarkup() {
         <div class="device-main">
           <div class="device-title">${icon('check')}<strong>${esc(d.label || 'Unknown device')}</strong>${current ? '<span class="device-current">This device</span>' : ''}</div>
           <div class="device-facts">
-            <span><em>Type</em><strong>${esc(profile.type)}</strong></span>
-            <span><em>OS</em><strong>${esc(profile.os)}</strong></span>
-            <span><em>IP address</em><strong>${esc(ip || 'Not recorded yet')}</strong></span>
-            ${ip ? `<span><em>Location</em><strong data-geo-ip="${esc(ip)}">${esc(geoLabel(ip))}</strong></span>` : ''}
+            <span><em>Type:</em><strong>${esc(profile.type)}</strong></span>
+            <span><em>OS:</em><strong>${esc(profile.os)}</strong></span>
+            <span><em>IP address:</em><strong>${esc(ip || 'Not recorded yet')}</strong></span>
+            ${ip ? `<span><em>Location:</em><strong data-geo-ip="${esc(ip)}">${esc(geoLabel(ip))}</strong></span>` : ''}
           </div>
           <span class="device-meta">Added ${esc(deviceWhen(d.created_at))} · Last used ${esc(deviceWhen(d.last_used_at))}</span>
         </div>

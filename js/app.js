@@ -2,8 +2,8 @@
 
 import * as store from './store.js?v=3';
 import { ICON, icon, toast, beep } from './ui.js';
-import { renderWeek, refreshWeekNow } from './views/week.js?v=28';
-import { renderMonth } from './month-view.js?v=2';
+import { renderWeek, refreshWeekNow } from './views/week.js?v=29';
+import { renderMonth } from './month-view.js?v=3';
 import { renderTasks } from './views/tasks.js?v=6';
 import { renderNotes } from './views/notes.js?v=14';
 import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=4';

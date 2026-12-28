@@ -86,11 +86,21 @@ export function renderMonth(root, state) {
 
   const html = `
     <section class="page page-month">
+      <header class="print-head">
+        <div class="print-brand">
+          <span class="print-wordmark">Tempo</span>
+        </div>
+        <div class="print-title-block">
+          <h1>Month</h1>
+          <p class="print-range">${esc(monthLabel)}</p>
+        </div>
+      </header>
+
       ${pageHead({
         eyebrow: 'Planner',
         title: 'Month',
         subtitle: `${totalBlocks} ${totalBlocks === 1 ? 'block' : 'blocks'} · ${durationLabel(totalMinutes) || '0m'} scheduled in ${esc(monthLabel)}`,
-        actions: '',
+        actions: `<button type="button" class="btn btn-ghost" data-month-print>${icon('printer')} <span class="hide-sm">Print</span></button>`,
       })}
 
       <div class="week-toolbar">
@@ -136,6 +146,7 @@ export function renderMonth(root, state) {
   root.querySelector('[data-month-prev]')?.addEventListener('click', () => shiftMonth(-1));
   root.querySelector('[data-month-next]')?.addEventListener('click', () => shiftMonth(1));
   root.querySelector('[data-month-today]')?.addEventListener('click', () => store.setUi({ monthDate: dateKey(new Date()) }));
+  root.querySelector('[data-month-print]')?.addEventListener('click', () => window.print());
   root.querySelector('[data-month-jump]')?.addEventListener('change', (e) => {
     const d = parseKey(e.target.value);
     if (d) store.setUi({ monthDate: dateKey(d) });

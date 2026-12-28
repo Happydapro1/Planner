@@ -58,6 +58,10 @@ function printTitle(state) {
   const start = dates[0];
   const end = dates[dates.length - 1];
   if (state.ui.view === 'day') return `Tempo — ${formatLongDate(start)}`;
+  if (state.ui.view === 'month') {
+    const anchor = parseKey(state.ui.monthDate) || new Date();
+    return `Tempo — ${anchor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}`;
+  }
   if (state.ui.view === 'agenda') return `Tempo — Agenda · ${formatRange(start, end)}`;
   return `Tempo — Week of ${formatShortDate(start)}, ${start.getFullYear()}`;
 }
@@ -65,7 +69,7 @@ function printTitle(state) {
 /* Give the printer a sensible document title (browser headers/footers use it). */
 window.addEventListener('beforeprint', () => {
   const state = store.get();
-  if (['week', 'day', 'agenda'].includes(state.ui.view)) document.title = printTitle(state);
+  if (['week', 'day', 'agenda', 'month'].includes(state.ui.view)) document.title = printTitle(state);
 });
 window.addEventListener('afterprint', () => {
   document.title = DEFAULT_TITLE;
@@ -312,7 +316,7 @@ export function renderWeek(root, state) {
 
   const hours = (s.dayEnd - s.dayStart) / 60;
   // Paper sizing follows the user's visible hours and slot size, scaled to fit one page.
-  const printHourH = Math.max(14, Math.min(72, Math.floor(560 / Math.max(0.5, hours))));
+  const printHourH = Math.max(14, Math.min(72, Math.floor(460 / Math.max(0.5, hours))));
   const printSlotH = printHourH / (60 / Number(s.slot || 30));
   const hourMarks = [];
   for (let h = Math.ceil(s.dayStart / 60); h * 60 <= s.dayEnd; h += 1) hourMarks.push(h * 60);

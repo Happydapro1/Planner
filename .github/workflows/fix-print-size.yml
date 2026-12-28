@@ -1,0 +1,17 @@
+name: fix-print-size
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          base64 -d .github/fix1.b64 | gunzip > /tmp/patch.diff
+          git apply /tmp/patch.diff
+          git config user.name "Tempo Bot"
+          git config user.email "bot@tempo.app"
+          git add css/styles.css js/views/week.js js/app.js index.html sw.js
+          git commit -m "Stretch printed timetable to fill the A4 page and enlarge print text"
+          git push

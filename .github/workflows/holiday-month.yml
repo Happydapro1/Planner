@@ -1,0 +1,39 @@
+name: Holiday month patch
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Apply patch
+        run: |
+          node .github/patch-holiday.mjs
+          printf '\n' >> css/ui-updates.css
+          cat .github/month.css >> css/ui-updates.css
+          test "$(git hash-object js/holidays.js)" = "fda1daf0abda7a150a35dd77db394a67abd82ab8"
+          test "$(git hash-object js/month-view.js)" = "d3e863d41b6c69529da5946520d88a52beebbdc5"
+          test "$(git hash-object js/store.js)" = "39af4bf3db74140abf852af9a96a5f76037f8e2e"
+          test "$(git hash-object js/views/settings.js)" = "5e6d50d0b4da22debfbe5a6f936160fa0abff067"
+          test "$(git hash-object js/views/week.js)" = "4dcd833dea07ffb5bd153c4a21e075674dc668cc"
+          test "$(git hash-object js/app.js)" = "691cb627e63d63c801ebb16649e4a7d739cf8abd"
+          test "$(git hash-object index.html)" = "f456da4713abb78e84b11b9e946b8d63256eacdc"
+          test "$(git hash-object sw.js)" = "ce4a4ffd650d013d8ca57e3ad671880c936ac1a0"
+          test "$(git hash-object css/ui-updates.css)" = "c12af2e8f6cb539133f24e7256ff2e96a9939c83"
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add js css index.html sw.js
+          git commit -m "Add holiday labels, month planner view, and device label colons"
+          git push

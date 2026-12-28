@@ -3298,7 +3298,7 @@ html[data-motion="off"] .view-enter { animation: none !important; opacity: 1 !im
   }
   /* A running block prints like every other block — no glow or highlight. */
   .ev.is-now {
-    z-index: auto;
+    z-index: 2;
     border-color: color-mix(in srgb, var(--cat, var(--accent)) 45%, #000 20%);
     background: color-mix(in srgb, var(--cat, var(--accent)) 15%, #fff);
     box-shadow: none !important;

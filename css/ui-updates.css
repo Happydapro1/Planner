@@ -164,24 +164,14 @@
 .focus-guide-list li::before { content: counter(pomo); flex: none; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 9.5px; font-weight: 700; }
 .focus-guide-foot { margin-top: 9px; color: var(--muted); font-size: 10.5px; line-height: 1.5; }
 
-/* Holiday label in planner date boxes: next to the date, larger text. */
-.day-head {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: 6px;
-  align-items: baseline;
-}
-.day-head-name, .day-head-meta { grid-column: 1 / -1; }
-.day-head-date { grid-column: 1; }
+/* Holiday label in planner date boxes: below the date, larger text. */
 .day-head-holiday {
-  grid-column: 2;
-  min-width: 0;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--accent);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1.3;
 }
@@ -267,7 +257,7 @@ body.has-mini-music .view { padding-bottom: 96px; }
 @media print {
   .mini-music { display: none !important; }
   body.has-mini-music .view, body.has-mini-music .view.is-fill { padding-bottom: 0 !important; }
-  .day-head-holiday { font-size: 7.4pt; }
+  .day-head-holiday { font-size: 8pt; }
 
   .page-month { padding: 11mm; }
   .page-month .page-head { display: none !important; }

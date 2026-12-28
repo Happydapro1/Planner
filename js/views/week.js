@@ -316,7 +316,7 @@ export function renderWeek(root, state) {
 
   const hours = (s.dayEnd - s.dayStart) / 60;
   // Paper sizing follows the user's visible hours and slot size, scaled to fit one page.
-  const printHourH = Math.max(14, Math.min(72, Math.floor(460 / Math.max(0.5, hours))));
+  const printHourH = Math.max(14, Math.min(120, 570 / Math.max(0.5, hours)));
   const printSlotH = printHourH / (60 / Number(s.slot || 30));
   const hourMarks = [];
   for (let h = Math.ceil(s.dayStart / 60); h * 60 <= s.dayEnd; h += 1) hourMarks.push(h * 60);
@@ -429,7 +429,7 @@ export function renderWeek(root, state) {
               <div class="gutter-head"></div>
               <div class="day-heads">${dayHeads}</div>
             </div>
-            <div class="week-body" style="--hour-h:${HOUR_H}px;--hours:${hours};--slot-h:${HOUR_H / (60 / s.slot)}px;--print-hour-h:${printHourH}px;--print-slot-h:${printSlotH.toFixed(2)}px">
+            <div class="week-body" style="--hour-h:${HOUR_H}px;--hours:${hours};--slot-h:${HOUR_H / (60 / s.slot)}px;--print-hour-h:${printHourH.toFixed(2)}px;--print-slot-h:${printSlotH.toFixed(2)}px">
               <div class="time-ruler">
                 ${hourMarks
                   .map(

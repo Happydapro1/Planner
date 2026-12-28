@@ -34,6 +34,74 @@ let devicesRoot = null;
 let devicesPollTimer = null;
 let devicesPollUser = '';
 const DEVICES_POLL_MS = 3000;
+const GEO_CACHE_KEY = 'tempo.geo.v1';
+const geoCache = readGeoCache();
+const geoPending = new Set();
+const geoFailed = new Set();
+
+function readGeoCache() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(GEO_CACHE_KEY) || '{}');
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeGeoCache() {
+  try {
+    localStorage.setItem(GEO_CACHE_KEY, JSON.stringify(geoCache));
+  } catch {
+    /* ignore */
+  }
+}
+
+function geoLabel(ip) {
+  if (!ip) return '';
+  if (Object.prototype.hasOwnProperty.call(geoCache, ip)) return geoCache[ip] || 'Unknown';
+  if (geoFailed.has(ip)) return 'Unknown';
+  return 'Checking…';
+}
+
+async function lookupGeo(ip) {
+  try {
+    const res = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}?fields=success,country,city`);
+    if (!res.ok) return '';
+    const data = await res.json();
+    if (!data || !data.success) return '';
+    const city = String(data.city || '').trim();
+    const country = String(data.country || '').trim();
+    return [city, country].filter(Boolean).join(', ');
+  } catch {
+    return '';
+  }
+}
+
+function fillDeviceGeo(scope) {
+  const target = () => (scope && scope.isConnected ? scope : (devicesRoot && devicesRoot.isConnected ? devicesRoot : document));
+  target().querySelectorAll('[data-geo-ip]').forEach((node) => {
+    const ip = node.dataset.geoIp || '';
+    if (!ip) return;
+    if (Object.prototype.hasOwnProperty.call(geoCache, ip)) {
+      node.textContent = geoCache[ip] || 'Unknown';
+      return;
+    }
+    if (geoFailed.has(ip) || geoPending.has(ip)) return;
+    geoPending.add(ip);
+    lookupGeo(ip).then((label) => {
+      geoPending.delete(ip);
+      if (label) {
+        geoCache[ip] = label;
+        writeGeoCache();
+      } else {
+        geoFailed.add(ip);
+      }
+      target().querySelectorAll('[data-geo-ip]').forEach((el) => {
+        if (el.dataset.geoIp === ip) el.textContent = label || 'Unknown';
+      });
+    });
+  });
+}
 
 const USER_AVATAR_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0114 0"/></svg>`;
 
@@ -151,6 +219,7 @@ function devicesMarkup() {
             <span><em>Type</em><strong>${esc(profile.type)}</strong></span>
             <span><em>OS</em><strong>${esc(profile.os)}</strong></span>
             <span><em>IP address</em><strong>${esc(ip || 'Not recorded yet')}</strong></span>
+            ${ip ? `<span><em>Location</em><strong data-geo-ip="${esc(ip)}">${esc(geoLabel(ip))}</strong></span>` : ''}
           </div>
           <span class="device-meta">Added ${esc(deviceWhen(d.created_at))} · Last used ${esc(deviceWhen(d.last_used_at))}</span>
         </div>
@@ -170,6 +239,7 @@ function paintDevices(root) {
   if (!box) return;
   box.innerHTML = devicesMarkup();
   bindDeviceButtons(scope);
+  fillDeviceGeo(scope);
 }
 
 function bindDeviceButtons(scope) {
@@ -859,6 +929,7 @@ function mount(root) {
 
   devicesRoot = root;
   bindDeviceButtons(root);
+  fillDeviceGeo(root);
   if (twoFactor.userId) {
     if (!devices.loaded || devices.error) refreshDevices(twoFactor.userId);
     startDevicesPoll(twoFactor.userId);

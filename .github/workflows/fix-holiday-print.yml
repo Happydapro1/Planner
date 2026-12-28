@@ -1,0 +1,17 @@
+name: fix-holiday-print
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          base64 -d .github/fix1.b64 | gunzip > /tmp/patch.diff
+          git apply /tmp/patch.diff
+          git config user.name "Tempo Bot"
+          git config user.email "bot@tempo.app"
+          git add css/styles.css css/ui-updates.css index.html sw.js
+          git commit -m "Revert holiday label under date, enlarge it, fix print block over grid lines"
+          git push

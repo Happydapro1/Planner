@@ -1,0 +1,1 @@
+            ${ip ? `<span><em>Location</em><strong data-geo-ip="${esc(ip)}">${esc(geoLabel(ip))}</strong></span>` : ''}

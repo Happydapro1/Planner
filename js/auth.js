@@ -1,8 +1,8 @@
 /* Supabase Auth over REST. No external library; all requests use JSON and the public key. */
 
 export const APP_URL = 'https://planner-omega-five.vercel.app/';
-const SUPABASE_URL = 'https://pmnhsancjmkmtdotdejt.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_5_KzQu__kXI8TmzsVoxXpw_5cXpUKaZ';
+export const SUPABASE_URL = 'https://pmnhsancjmkmtdotdejt.supabase.co';
+export const SUPABASE_KEY = 'sb_publishable_5_KzQu__kXI8TmzsVoxXpw_5cXpUKaZ';
 const SESSION_KEY = 'tempo.auth.session.v1';
 const PKCE_KEY = 'tempo.auth.pkce.v1';
 
@@ -755,6 +755,16 @@ export async function signInWithGoogle() {
   }
   const target = new URL(APP_URL);
   if (!isCanonicalApp()) target.searchParams.set('auth_verifier', verifier);
+  try {
+    // Keep a whiteboard share link in the return address after Google sign-in.
+    const here = new URL(window.location.href);
+    const wb = here.searchParams.get('wb');
+    const wbKey = here.searchParams.get('k');
+    if (wb) target.searchParams.set('wb', wb);
+    if (wbKey) target.searchParams.set('k', wbKey);
+  } catch {
+    /* ignore URL errors */
+  }
   const redirectTo = target.toString();
   const url = `${SUPABASE_URL}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}&code_challenge=${encodeURIComponent(challenge)}&code_challenge_method=s256`;
   window.location.assign(url);

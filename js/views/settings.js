@@ -7,8 +7,8 @@ import { getLocalBackups, restoreBackup } from '../backup.js?v=3';
 import {
   getSession, updateDisplayName, updateAvatar, normalizeDisplayName, displayNameError, signOut, deleteAccount,
   getTwoFactorStatus, setTwoFactorEnabled, listTrustedDevices, removeTrustedDevice, getDeviceInfo, forgetTrustedDevice,
-} from '../auth.js?v=11';
-import { openForgotPasswordModal } from '../account.js?v=19';
+} from '../auth.js?v=12';
+import { openForgotPasswordModal } from '../account.js?v=20';
 import {
   dateKey, parseKey, timeInputValue, parseTimeValue, downloadFile, readFileText,
   esc, pad2, addDays, uid, DAY_NAMES, formatLongDate,

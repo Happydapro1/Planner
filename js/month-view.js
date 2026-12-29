@@ -2,7 +2,7 @@
 
 import * as store from './store.js?v=4';
 import { icon, pageHead } from './ui.js';
-import { bookingInstancesForDate } from './booking-calendar.js?v=2';
+import { bookingInstancesForDate } from './booking-calendar.js?v=3';
 import {
   dateKey, parseKey, addDays, startOfWeek, timeLabel, durationLabel, esc,
   DAY_SHORT, formatLongDate, MONTH_SHORT,

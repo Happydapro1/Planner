@@ -1,6 +1,6 @@
 /* Confirmed bookings as read-only blocks on the planner timetable. */
 
-import { getSession, bookingRequest, onAuthChange } from './auth.js?v=11';
+import { getSession, bookingRequest, onAuthChange } from './auth.js?v=12';
 import * as store from './store.js?v=4';
 import { dateKey, parseKey } from './util.js';
 

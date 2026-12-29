@@ -2,23 +2,24 @@
 
 import * as store from './store.js?v=4';
 import { ICON, icon, toast, beep } from './ui.js';
-import { renderWeek, refreshWeekNow } from './views/week.js?v=32';
-import { renderMonth } from './month-view.js?v=4';
+import { renderWeek, refreshWeekNow } from './views/week.js?v=33';
+import { renderMonth } from './month-view.js?v=5';
 import { renderTasks } from './views/tasks.js?v=7';
 import { renderNotes } from './views/notes.js?v=15';
 import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=5';
 import { renderMusic, toggleMusicPlayback, syncMusicMini } from './views/music.js?v=10';
 import { renderStats } from './views/stats.js?v=6';
-import { renderSettings } from './views/settings.js?v=25';
-import { renderBooking } from './views/booking.js?v=10';
-import { initBookingCalendar } from './booking-calendar.js?v=2';
+import { renderSettings } from './views/settings.js?v=26';
+import { renderBooking } from './views/booking.js?v=11';
+import { initBookingCalendar } from './booking-calendar.js?v=3';
+import { renderWhiteboard, handleWhiteboardLink, leaveWhiteboard } from './views/whiteboard.js?v=1';
 import { openPalette, openShortcuts } from './palette.js?v=14';
 import { openEventModal } from './event-modal.js?v=14';
 import { openTaskModal } from './task-modal.js?v=4';
-import { initAccount } from './account.js?v=19';
-import { initSync, syncNow } from './sync.js?v=11';
+import { initAccount } from './account.js?v=20';
+import { initSync, syncNow } from './sync.js?v=12';
 import { initBackup } from './backup.js?v=3';
-import { getSession, onAuthChange } from './auth.js?v=11';
+import { getSession, onAuthChange } from './auth.js?v=12';
 import {
   dateKey, parseKey, addDays, startOfWeek, weekDates, durationLabel, clamp,
   snapMinutes, greeting, DAY_SHORT, timeLabel, formatLongDate, esc,
@@ -31,6 +32,7 @@ const scrim = document.getElementById('sidebarScrim');
 const NAV = [
   { id: 'week', match: ['week', 'day', 'agenda', 'month'], label: 'Planner', icon: 'calendar' },
   { id: 'booking', label: 'Bookings', icon: 'external' },
+  { id: 'whiteboard', label: 'Whiteboard', icon: 'board' },
   { id: 'tasks', label: 'Tasks', icon: 'tasks' },
   { id: 'notes', label: 'Notes', icon: 'note' },
   { id: 'focus', label: 'Focus', icon: 'timer' },
@@ -133,7 +135,9 @@ function renderSidebar(state) {
   sidebar.querySelectorAll('[data-nav]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const nav = btn.dataset.nav;
-      if (nav === 'booking' && store.get().ui.bookSlug) {
+      if (nav === 'whiteboard') {
+        store.setUi({ view: nav, wbPage: '' });
+      } else if (nav === 'booking' && store.get().ui.bookSlug) {
         store.setUi({ view: nav, bookSlug: '' });
         try {
           const url = new URL(window.location.href);
@@ -178,7 +182,8 @@ function render() {
   updateTopbar(state);
   const view = state.ui.view;
   const planner = ['week', 'day', 'agenda'].includes(view);
-  viewRoot.classList.toggle('is-fill', planner);
+  viewRoot.classList.toggle('is-fill', planner || view === 'whiteboard');
+  if (lastView === 'whiteboard' && view !== 'whiteboard') leaveWhiteboard();
   try {
     if (planner) renderWeek(viewRoot, state);
     else if (view === 'month') renderMonth(viewRoot, state);
@@ -188,6 +193,7 @@ function render() {
     else if (view === 'music') renderMusic(viewRoot, state);
     else if (view === 'stats') renderStats(viewRoot, state);
     else if (view === 'booking') renderBooking(viewRoot, state);
+    else if (view === 'whiteboard') renderWhiteboard(viewRoot, state);
     else renderSettings(viewRoot, state);
   } catch (err) {
     console.error(err);
@@ -348,6 +354,14 @@ document.addEventListener('keydown', (e) => {
   const meta = e.metaKey || e.ctrlKey;
   const typing = isTyping();
 
+  if (store.get().ui.view === 'whiteboard') {
+    if (meta && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      openPalette();
+    }
+    return;
+  }
+
   if (meta && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     openPalette();
@@ -448,6 +462,13 @@ if (startView && startView !== 'last' && ['week', 'tasks', 'notes', 'focus', 'mu
 try {
   const bookParam = new URLSearchParams(window.location.search).get('book');
   if (bookParam) store.setUi({ view: 'booking', bookSlug: bookParam.trim().toLowerCase() });
+} catch {
+  /* ignore URL parse errors */
+}
+try {
+  const qp = new URLSearchParams(window.location.search);
+  const wbParam = qp.get('wb');
+  if (wbParam) handleWhiteboardLink(wbParam, qp.get('k') || '');
 } catch {
   /* ignore URL parse errors */
 }

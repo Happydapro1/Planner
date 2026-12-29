@@ -2,7 +2,7 @@
 
 import * as store from './store.js?v=3';
 import { ICON, icon, toast, beep } from './ui.js';
-import { renderWeek, refreshWeekNow } from './views/week.js?v=30';
+import { renderWeek, refreshWeekNow } from './views/week.js?v=31';
 import { renderMonth } from './month-view.js?v=3';
 import { renderTasks } from './views/tasks.js?v=6';
 import { renderNotes } from './views/notes.js?v=14';

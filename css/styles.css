@@ -3213,6 +3213,25 @@ html[data-motion="off"] .view-enter { animation: none !important; opacity: 1 !im
   .view.is-fill > .page, .page, .page-week { display: block; height: auto; overflow: visible; }
   .page-week { padding: 11mm; }
 
+  /* A timed week/day prints on one A4 sheet: the masthead and day heads keep
+     their height and the grid fills all the paper that is left. */
+  .view .page.page-week.page-timetable {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    height: 208mm;
+    overflow: hidden;
+  }
+  .page-timetable .week-layout { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .page-timetable .week-shell { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .page-timetable .week-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .page-timetable .week-head { flex: none; }
+  .page-timetable .week-body { flex: 1; min-height: 0; height: auto; display: flex; align-items: stretch; }
+  .page-timetable .time-ruler,
+  .page-timetable .grid-body { height: auto; align-self: stretch; }
+  .page-timetable .hour-label,
+  .page-timetable .grid-line { top: var(--top-pct) !important; }
+
   /* Motion never applies on paper: a view caught mid-fade must still print. */
   .view-enter, .bar-fill { animation: none !important; }
   .view-enter { opacity: 1 !important; transform: none !important; }
@@ -3265,10 +3284,7 @@ html[data-motion="off"] .view-enter { animation: none !important; opacity: 1 !im
   .day-head.is-today .day-head-name,
   .day-head.is-today .day-head-date { color: var(--text); }
 
-  /* Hour and slot heights come from the planner's own time settings (see week.js). */
   .week-body {
-    --hour-h: var(--print-hour-h, 32px) !important;
-    --slot-h: var(--print-slot-h, 16px) !important;
     height: auto;
     break-inside: avoid;
     page-break-inside: avoid;

@@ -315,9 +315,8 @@ export function renderWeek(root, state) {
   )} free`;
 
   const hours = (s.dayEnd - s.dayStart) / 60;
-  // Paper sizing follows the user's visible hours and slot size, scaled to fit one page.
-  const printHourH = Math.max(14, Math.min(120, 570 / Math.max(0.5, hours)));
-  const printSlotH = printHourH / (60 / Number(s.slot || 30));
+  // Paper sizing: the grid fills the rest of one A4 sheet (see print CSS).
+  const gridTopPct = (m) => `${(((m - s.dayStart) / (s.dayEnd - s.dayStart)) * 100).toFixed(4)}%`;
   const hourMarks = [];
   for (let h = Math.ceil(s.dayStart / 60); h * 60 <= s.dayEnd; h += 1) hourMarks.push(h * 60);
   if (!hourMarks.length || hourMarks[0] > s.dayStart) hourMarks.unshift(s.dayStart);
@@ -326,7 +325,7 @@ export function renderWeek(root, state) {
   const slotStep = Math.max(1, Number(s.slot) || 30);
   const gridLines = [];
   for (let k = 1, m = s.dayStart + slotStep; m < s.dayEnd; k += 1, m += slotStep) {
-    gridLines.push(`<div class="grid-line ${m % 60 === 0 ? 'is-hour' : ''}" style="top:calc(var(--slot-h) * ${k})"></div>`);
+    gridLines.push(`<div class="grid-line ${m % 60 === 0 ? 'is-hour' : ''}" style="top:calc(var(--slot-h) * ${k});--top-pct:${gridTopPct(m)}"></div>`);
   }
 
   const dayHeads = dates
@@ -367,7 +366,7 @@ export function renderWeek(root, state) {
   const hasBlocks = totalBlocks > 0;
 
   const html = `
-    <section class="page page-week">
+    <section class="page page-week${isAgenda ? '' : ' page-timetable'}">
       <header class="print-head">
         <div class="print-brand">
           <span class="print-wordmark">Tempo</span>
@@ -429,12 +428,12 @@ export function renderWeek(root, state) {
               <div class="gutter-head"></div>
               <div class="day-heads">${dayHeads}</div>
             </div>
-            <div class="week-body" style="--hour-h:${HOUR_H}px;--hours:${hours};--slot-h:${HOUR_H / (60 / s.slot)}px;--print-hour-h:${printHourH.toFixed(2)}px;--print-slot-h:${printSlotH.toFixed(2)}px">
+            <div class="week-body" style="--hour-h:${HOUR_H}px;--hours:${hours};--slot-h:${HOUR_H / (60 / s.slot)}px">
               <div class="time-ruler">
                 ${hourMarks
                   .map(
                     (m) =>
-                      `<div class="hour-label${m === s.dayStart ? ' is-first' : ''}${m === s.dayEnd ? ' is-last' : ''}" style="--h:${(m - s.dayStart) / 60}">${timeLabel(m, hour24)}</div>`,
+                      `<div class="hour-label${m === s.dayStart ? ' is-first' : ''}${m === s.dayEnd ? ' is-last' : ''}" style="--h:${(m - s.dayStart) / 60};--top-pct:${gridTopPct(m)}">${timeLabel(m, hour24)}</div>`,
                   )
                   .join('')}
               </div>

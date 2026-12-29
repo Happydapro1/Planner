@@ -1,0 +1,40 @@
+name: wb-upload
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply whiteboard bundle
+        env:
+          SB: https://pmnhsancjmkmtdotdejt.supabase.co
+          KEY: sb_publishable_5_KzQu__kXI8TmzsVoxXpw_5cXpUKaZ
+          SECRET: d1c52bd4834b76c47eebc98b0dc4adbe
+        run: |
+          set -euo pipefail
+          curl -fsS "$SB/rest/v1/rpc/_wb_stage_get" -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d "{\"p_secret\":\"$SECRET\",\"p_name\":\"bundle\"}" -o /tmp/bundle.json
+          python3 - <<'PY'
+          import json, base64, hashlib
+          b64 = json.load(open('/tmp/bundle.json'))
+          raw = base64.b64decode(b64)
+          assert hashlib.sha256(raw).hexdigest() == 'da15ef0a0b48a16dedd8908392bde64a503e8ed22464ff3532bcb7a4571e36ba', 'bundle hash mismatch'
+          open('/tmp/bundle.tar.gz', 'wb').write(raw)
+          PY
+          tar -xzf /tmp/bundle.tar.gz -C .
+          git config user.name "Tempo Upload"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          git commit -m "Add Whiteboard tab: boards, sharing, live cursors, tools, PDF and code widgets"
+          git push
+      - name: Remove temp workflow
+        if: always()
+        run: |
+          set -euo pipefail
+          git rm -f .github/workflows/wb-upload.yml
+          git config user.name "Tempo Upload"
+          git config user.email "actions@users.noreply.github.com"
+          git commit -m "Remove temp whiteboard upload workflow" || true
+          git push

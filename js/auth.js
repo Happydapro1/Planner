@@ -297,7 +297,6 @@ async function upsertProfile(active) {
     headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
     body: {
       id: active.user.id,
-      email: active.user.email,
       display_name: active.user.display_name,
       avatar_url: active.user.avatar_url || '',
       updated_at: new Date().toISOString(),

@@ -1,17 +1,17 @@
 /* Preferences, categories, notifications and data tools. */
 
-import * as store from '../store.js?v=3';
+import * as store from '../store.js?v=4';
 import { icon, pageHead, toast, confirmDialog, beep, openModal } from '../ui.js';
-import { importIcsFile } from '../ics.js?v=4';
-import { getLocalBackups, restoreBackup } from '../backup.js?v=2';
+import { importIcsFile } from '../ics.js?v=5';
+import { getLocalBackups, restoreBackup } from '../backup.js?v=3';
 import {
   getSession, updateDisplayName, updateAvatar, normalizeDisplayName, displayNameError, signOut, deleteAccount,
   getTwoFactorStatus, setTwoFactorEnabled, listTrustedDevices, removeTrustedDevice, getDeviceInfo, forgetTrustedDevice,
-} from '../auth.js?v=10';
-import { openForgotPasswordModal } from '../account.js?v=17';
+} from '../auth.js?v=11';
+import { openForgotPasswordModal } from '../account.js?v=19';
 import {
   dateKey, parseKey, timeInputValue, parseTimeValue, downloadFile, readFileText,
-  esc, pad2, addDays, DAY_NAMES, formatLongDate,
+  esc, pad2, addDays, uid, DAY_NAMES, formatLongDate,
 } from '../util.js';
 
 const ACCENTS = ['indigo', 'violet', 'blue', 'teal', 'emerald', 'amber', 'rose'];
@@ -1061,7 +1061,7 @@ function mount(root) {
     }
     store.mutate((st) => {
       st.categories.push({
-        id: `cat_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+        id: uid('cat'),
         name,
         color: colorSelect.value,
         target: 0,

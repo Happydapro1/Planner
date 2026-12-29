@@ -1,10 +1,10 @@
 /* Daily notes with autosave, search and a same-day context panel. */
 
-import * as store from '../store.js?v=3';
+import * as store from '../store.js?v=4';
 import { icon, pageHead, toast, confirmDialog, beep } from '../ui.js';
-import { openEventModal } from '../event-modal.js?v=13';
+import { openEventModal } from '../event-modal.js?v=14';
 import { linkifyNotes } from '../links.js?v=1';
-import { openTaskModal } from '../task-modal.js?v=3';
+import { openTaskModal } from '../task-modal.js?v=4';
 import {
   dateKey, parseKey, esc, formatLongDate, isToday, timeLabel, diffDays, downloadFile,
 } from '../util.js';

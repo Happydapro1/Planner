@@ -1,8 +1,8 @@
 /* Music tab: search lofi and study playlists, import MP3s, keep a library, and play songs. */
 
 import { icon, pageHead, toast, promptDialog } from '../ui.js';
-import { esc } from '../util.js';
-import * as store from '../store.js?v=3';
+import { esc, uid } from '../util.js';
+import * as store from '../store.js?v=4';
 
 const API = 'https://api.audius.co/v1';
 const APP = 'TempoPlanner';
@@ -333,7 +333,7 @@ async function importFiles(fileList) {
       continue;
     }
     try {
-      const id = `file_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+      const id = uid('file');
       const blob = file.slice(0, file.size, 'audio/mpeg');
       const probeUrl = URL.createObjectURL(blob);
       const duration = await probeDuration(probeUrl);

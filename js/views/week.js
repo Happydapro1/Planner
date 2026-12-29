@@ -1,13 +1,13 @@
 /* Week / day timetable grid and agenda view. */
 
-import * as store from '../store.js?v=3';
+import * as store from '../store.js?v=4';
 import { icon, pageHead, toast } from '../ui.js';
-import { openEventModal } from '../event-modal.js?v=13';
-import { getSession } from '../auth.js?v=10';
+import { openEventModal } from '../event-modal.js?v=14';
+import { getSession } from '../auth.js?v=11';
 import { ensureHolidays, holidayLabel } from '../holidays.js?v=1';
-import { openTaskModal } from '../task-modal.js?v=3';
-import { scheduleTask } from '../schedule.js?v=3';
-import { bookingInstancesForDate } from '../booking-calendar.js?v=1';
+import { openTaskModal } from '../task-modal.js?v=4';
+import { scheduleTask } from '../schedule.js?v=4';
+import { bookingInstancesForDate } from '../booking-calendar.js?v=2';
 import {
   uid, dateKey, parseKey, addDays, startOfWeek, timeLabel, durationLabel, esc, formatRange,
   isToday, clamp, snapMinutes, greeting, formatLongDate, DAY_SHORT, DAY_NAMES,
@@ -771,7 +771,7 @@ function mount(root, state, dates) {
     const date = parseKey(col.dataset.date);
     store.mutate((st) => {
       st.events.push({
-        id: `ev_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+        id: uid('ev'),
         title: task.title,
         catId: task.catId,
         repeat: 'once',

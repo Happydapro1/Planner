@@ -130,8 +130,13 @@ function cleanIp(value) {
 }
 
 function clientIp(req) {
-  const forwarded = req.headers.get('x-forwarded-for') || '';
-  const raw = (forwarded.split(',')[0] || req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || '').trim();
+  // Use the last X-Forwarded-For entry: proxies append the address they saw,
+  // so a fake address placed at the start of the header is ignored.
+  const forwarded = (req.headers.get('x-forwarded-for') || '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const raw = (forwarded[forwarded.length - 1] || req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || '').trim();
   return cleanIp(raw);
 }
 
@@ -638,18 +643,29 @@ async function verifyLoginCode(req, body) {
     return fail('Too many tries. Log in again.', 400);
   }
 
+  // Count this try first, in one atomic step, so parallel guesses cannot skip the limit.
+  const counted = await sb('/rest/v1/rpc/tempo_consume_login_attempt', {
+    method: 'POST',
+    body: { p_id: row.id, p_max: OTP_MAX_ATTEMPTS },
+  });
+  if (!counted.ok) {
+    console.error('login attempt count failed', counted.status, JSON.stringify(counted.data));
+    return fail('Could not check the code. Try again.', 500);
+  }
+  if (counted.data === null || counted.data === undefined) {
+    await sb(`/rest/v1/login_challenges?id=eq.${encodeURIComponent(row.id)}`, { method: 'DELETE' });
+    await revokeAllTrustedDevices(user.id, 'failed_2fa_attempts');
+    return fail('Too many tries. Log in again.', 400);
+  }
+  const used = Number(Array.isArray(counted.data) ? counted.data[0] : counted.data);
+
   const submittedHash = await otpCodeHash(user.id, code);
   if (!safeEqualText(submittedHash, row.code_hash || '')) {
-    const nextAttempts = attempts + 1;
-    if (nextAttempts >= OTP_MAX_ATTEMPTS) {
+    if (Number.isFinite(used) && used >= OTP_MAX_ATTEMPTS) {
       await sb(`/rest/v1/login_challenges?id=eq.${encodeURIComponent(row.id)}`, { method: 'DELETE' });
       await revokeAllTrustedDevices(user.id, 'failed_2fa_attempts');
       return fail('Too many tries. Log in again.', 400);
     }
-    await sb(`/rest/v1/login_challenges?id=eq.${encodeURIComponent(row.id)}`, {
-      method: 'PATCH',
-      body: { attempts: nextAttempts },
-    });
     return fail('Code is not correct or has expired.', 400);
   }
 

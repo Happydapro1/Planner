@@ -1,9 +1,9 @@
 /* Task inbox with filters, grouping and time-blocking actions. */
 
-import * as store from '../store.js?v=3';
+import * as store from '../store.js?v=4';
 import { icon, pageHead, toast, confirmDialog } from '../ui.js';
-import { openTaskModal } from '../task-modal.js?v=3';
-import { scheduleTask, unscheduleTask } from '../schedule.js?v=3';
+import { openTaskModal } from '../task-modal.js?v=4';
+import { scheduleTask, unscheduleTask } from '../schedule.js?v=4';
 import {
   dateKey, parseKey, diffDays, esc, formatShortDate, pluralize, pct, downloadFile,
 } from '../util.js';
@@ -161,7 +161,9 @@ export function renderTasks(root, state) {
 
   const emptyCopy = filter === 'done'
     ? 'Nothing completed yet. Finish something small to get going.'
-    : 'No tasks here. Add one to get started.';
+    : filter === 'all'
+      ? 'No tasks here. Add one to get started.'
+      : 'No tasks here. Add one to get started.';
 
   const html = `
     <section class="page page-tasks">

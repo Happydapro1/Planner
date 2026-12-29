@@ -1,7 +1,7 @@
 /* Confirmed bookings as read-only blocks on the planner timetable. */
 
-import { getSession, bookingRequest, onAuthChange } from './auth.js?v=10';
-import * as store from './store.js?v=3';
+import { getSession, bookingRequest, onAuthChange } from './auth.js?v=11';
+import * as store from './store.js?v=4';
 import { dateKey, parseKey } from './util.js';
 
 const EXPIRE_AFTER_MS = 24 * 60 * 60 * 1000;

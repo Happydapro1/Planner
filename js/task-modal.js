@@ -1,9 +1,9 @@
 /* Create / edit a task, with subtasks and quick due dates. */
 
-import * as store from './store.js?v=3';
+import * as store from './store.js?v=4';
 import { openModal, toast, confirmDialog, icon } from './ui.js';
 import { uid, dateKey, addDays, parseKey, esc, formatShortDate } from './util.js';
-import { scheduleTask, unscheduleTask } from './schedule.js?v=3';
+import { scheduleTask, unscheduleTask } from './schedule.js?v=4';
 
 const PRIORITIES = [
   { value: 0, label: 'Low' },

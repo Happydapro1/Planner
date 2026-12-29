@@ -4,8 +4,8 @@ import {
   getSession, onAuthChange, initAuth, signUp, signIn, signOut, signInWithGoogle,
   redirectToApp, requestPasswordReset, confirmPasswordReset, passwordError,
   verifyLoginCode, resendLoginCode, cancelPendingLogin,
-} from './auth.js?v=10';
-import { getSyncInfoState, onSyncChange, syncNow, waitForInitialSync } from './sync.js?v=10';
+} from './auth.js?v=11';
+import { getSyncInfoState, onSyncChange, syncNow, waitForInitialSync } from './sync.js?v=11';
 import { openModal, toast, confirmDialog } from './ui.js';
 import { esc } from './util.js';
 

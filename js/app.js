@@ -1,24 +1,24 @@
 /* App shell: navigation, topbar, shortcuts and reminder engine. */
 
-import * as store from './store.js?v=3';
+import * as store from './store.js?v=4';
 import { ICON, icon, toast, beep } from './ui.js';
-import { renderWeek, refreshWeekNow } from './views/week.js?v=31';
-import { renderMonth } from './month-view.js?v=3';
-import { renderTasks } from './views/tasks.js?v=6';
-import { renderNotes } from './views/notes.js?v=14';
-import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=4';
-import { renderMusic, toggleMusicPlayback, syncMusicMini } from './views/music.js?v=9';
-import { renderStats } from './views/stats.js?v=5';
-import { renderSettings } from './views/settings.js?v=24';
-import { renderBooking } from './views/booking.js?v=9';
-import { initBookingCalendar } from './booking-calendar.js?v=1';
-import { openPalette, openShortcuts } from './palette.js?v=13';
-import { openEventModal } from './event-modal.js?v=13';
-import { openTaskModal } from './task-modal.js?v=3';
-import { initAccount } from './account.js?v=18';
-import { initSync, syncNow } from './sync.js?v=10';
-import { initBackup } from './backup.js?v=2';
-import { getSession, onAuthChange } from './auth.js?v=10';
+import { renderWeek, refreshWeekNow } from './views/week.js?v=32';
+import { renderMonth } from './month-view.js?v=4';
+import { renderTasks } from './views/tasks.js?v=7';
+import { renderNotes } from './views/notes.js?v=15';
+import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=5';
+import { renderMusic, toggleMusicPlayback, syncMusicMini } from './views/music.js?v=10';
+import { renderStats } from './views/stats.js?v=6';
+import { renderSettings } from './views/settings.js?v=25';
+import { renderBooking } from './views/booking.js?v=10';
+import { initBookingCalendar } from './booking-calendar.js?v=2';
+import { openPalette, openShortcuts } from './palette.js?v=14';
+import { openEventModal } from './event-modal.js?v=14';
+import { openTaskModal } from './task-modal.js?v=4';
+import { initAccount } from './account.js?v=19';
+import { initSync, syncNow } from './sync.js?v=11';
+import { initBackup } from './backup.js?v=3';
+import { getSession, onAuthChange } from './auth.js?v=11';
 import {
   dateKey, parseKey, addDays, startOfWeek, weekDates, durationLabel, clamp,
   snapMinutes, greeting, DAY_SHORT, timeLabel, formatLongDate, esc,

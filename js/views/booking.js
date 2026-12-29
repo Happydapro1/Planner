@@ -1,9 +1,9 @@
 /* Booking links: host availability, shareable links, open slots and reservations. */
 
-import * as store from '../store.js?v=3';
-import { getSession, bookingRequest } from '../auth.js?v=10';
-import { openAuthModal } from '../account.js?v=16';
-import { setBookingCalendarList, refreshBookingCalendar, isBookingGone } from '../booking-calendar.js?v=1';
+import * as store from '../store.js?v=4';
+import { getSession, bookingRequest } from '../auth.js?v=11';
+import { openAuthModal } from '../account.js?v=19';
+import { setBookingCalendarList, refreshBookingCalendar, isBookingGone } from '../booking-calendar.js?v=2';
 import { icon, pageHead, toast, confirmDialog } from '../ui.js';
 import { esc, timeInputValue, parseTimeValue, DAY_NAMES } from '../util.js';
 

@@ -1,6 +1,6 @@
 /* Weekly insights: load, categories, focus and planning health. */
 
-import * as store from '../store.js?v=3';
+import * as store from '../store.js?v=4';
 import { icon, pageHead } from '../ui.js';
 import {
   dateKey, parseKey, addDays, startOfWeek, weekDates, formatRange, durationLabel,

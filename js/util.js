@@ -5,7 +5,14 @@ export const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export function uid(prefix = 'id') {
-  return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+  let rand = '';
+  try {
+    const bytes = crypto.getRandomValues(new Uint8Array(8));
+    rand = Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    rand = Math.random().toString(36).slice(2, 10);
+  }
+  return `${prefix}_${Date.now().toString(36)}${rand}`;
 }
 
 export function pad2(n) {

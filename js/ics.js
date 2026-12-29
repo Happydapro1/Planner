@@ -1,7 +1,7 @@
 /* Calendar import: read Google Calendar and other .ics files into timetable blocks. */
 
-import * as store from './store.js?v=3';
-import { uid, dateKey } from './util.js';
+import * as store from './store.js?v=4';
+import { uid, dateKey, esc } from './util.js';
 import { toast, confirmDialog } from './ui.js';
 
 const DAY_CODE = { SU: 0, MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, SA: 6 };
@@ -280,7 +280,7 @@ export async function importIcsFile() {
 
   const ok = await confirmDialog({
     title: `Import ${events.length} block${events.length === 1 ? '' : 's'}?`,
-    message: `From Google Calendar file “${file.name}”.${skipped ? ` ${skipped} all-day, cancelled or unreadable row(s) will be skipped.` : ''} Times are converted to your local time zone and existing blocks are kept. Repeating events repeat every week or day.`,
+    message: `From Google Calendar file “${esc(file.name)}”.${skipped ? ` ${skipped} all-day, cancelled or unreadable row(s) will be skipped.` : ''} Times are converted to your local time zone and existing blocks are kept. Repeating events repeat every week or day.`,
     confirmText: 'Import blocks',
   });
   if (!ok) return;

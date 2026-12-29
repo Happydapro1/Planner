@@ -1,0 +1,17 @@
+name: security-hardening
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cat .github/fix1.b64 .github/fix2.b64 | tr -d '\n' | base64 -d | gunzip > /tmp/patch.diff
+          git apply /tmp/patch.diff
+          git config user.name "Tempo Bot"
+          git config user.email "bot@tempo.app"
+          git add index.html js sw.js supabase/functions/tempo-account/index.js supabase/migrations/20261229010000_security_hardening.sql
+          git commit -m "Harden auth, sync data and edge function against common attacks"
+          git push

@@ -2009,6 +2009,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       if (sel && nearResizeHandle(sel, sp.sx, sp.sy, 16)) {
         interaction = {
           type: 'resize', obj: sel, start: w, origW: sel.w, origH: sel.h, origX: sel.x, origY: sel.y,
+          origScale: Number(sel.sc) || 1,
           preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
         };
         return;
@@ -2093,6 +2094,9 @@ export function mountBoard(hostEl, { page, onExit }) {
       o.w = clamp(Math.round(it.origW + dx), 60, 3200);
       o.h = Math.max(40, Math.round(o.w * (it.origH / it.origW)));
     } else if (o.t === 'code') {
+      const baseH = Math.max(1, it.origH);
+      const factor = clamp((baseH + dy) / baseH, 0.2, 6);
+      o.sc = clamp((Number(it.origScale) || 1) * factor, 0.2, 6);
       o.w = clamp(Math.round(it.origW + dx), CODE_MIN_W, 2400);
       o.fx = true;
       o.h = codeRequiredHeight(o);
@@ -2214,6 +2218,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       if (sel && canResize(sel)) {
         interaction = {
           type: 'resize', obj: sel, start: w, origW: sel.w, origH: sel.h, origX: sel.x, origY: sel.y,
+          origScale: Number(sel.sc) || 1,
           preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
         };
         requestDraw();
@@ -2564,6 +2569,7 @@ export function mountBoard(hostEl, { page, onExit }) {
         const w = pointerWorld(e);
         interaction = {
           type: 'resize', obj: sel, start: w, origW: sel.w, origH: sel.h, origX: sel.x, origY: sel.y,
+          origScale: Number(sel.sc) || 1,
           preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
         };
         requestDraw();

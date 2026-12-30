@@ -286,6 +286,45 @@ export function highlightLines(code, langId) {
   return lines;
 }
 
+/**
+ * Split coloured logical lines into wrapped visual lines.
+ * Each item is { tokens, num } where num is the 1-based logical line number
+ * on the first row of that line and 0 on continuation rows.
+ */
+export function wrapCodeLines(lines, maxCols) {
+  const limit = Math.max(8, Math.floor(Number(maxCols) || 1));
+  const out = [];
+  for (let li = 0; li < lines.length; li += 1) {
+    const line = lines[li] || [];
+    let tokens = [];
+    let col = 0;
+    let first = true;
+    const flush = () => {
+      out.push({ tokens, num: first ? li + 1 : 0 });
+      tokens = [];
+      col = 0;
+      first = false;
+    };
+    if (!line.length) {
+      out.push({ tokens: [], num: li + 1 });
+      continue;
+    }
+    for (const tok of line) {
+      const text = String(tok.t ?? '');
+      for (let i = 0; i < text.length; i += 1) {
+        if (col >= limit) flush();
+        const ch = text[i];
+        const prev = tokens[tokens.length - 1];
+        if (prev && prev.c === tok.c) prev.t += ch;
+        else tokens.push({ t: ch, c: tok.c });
+        col += 1;
+      }
+    }
+    flush();
+  }
+  return out;
+}
+
 /** Size of a code block in world units. Width caps at 1080; long lines get clipped. */
 export function measureCode(code, langId) {
   const lines = highlightLines(code, langId);

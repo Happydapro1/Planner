@@ -6,9 +6,9 @@ import { getSession } from '../auth.js?v=12';
 import * as api from './api.js?v=1';
 import { createRoom } from './realtime.js?v=1';
 import {
-  highlightLines, measureCode, paletteOf, langLabel, LANG_LIST,
+  highlightLines, wrapCodeLines, measureCode, paletteOf, langLabel, LANG_LIST,
   CODE_SIZE, CODE_LINE, CODE_PAD, CODE_HEAD, CODE_FONT,
-} from './highlight.js?v=3';
+} from './highlight.js?v=4';
 import { openPdfDocument, parsePageRange, renderPdfPage } from './pdf.js?v=1';
 
 const PAPER = '#f6f7fb';
@@ -21,6 +21,7 @@ const SHAPE_SIZES = [2, 4, 8, 14];
 const ERASER_SIZES = [10, 18, 30, 46];
 const ZOOM_STEP = 1.5;
 const WHEEL_ZOOM = 0.008;
+const CODE_MIN_W = 200;
 const OBJECT_TYPES = new Set(['stroke', 'text', 'note', 'rect', 'ellipse', 'triangle', 'diamond', 'pentagon', 'hexagon', 'star', 'line', 'arrow', 'doubleArrow', 'code', 'img']);
 const CLOSED_SHAPES = new Set(['rect', 'ellipse', 'triangle', 'diamond', 'pentagon', 'hexagon', 'star']);
 const SHAPES = [
@@ -145,6 +146,27 @@ export function mountBoard(hostEl, { page, onExit }) {
   const strokeCache = new WeakMap();
   const measureCanvas = document.createElement('canvas');
   const mctx = measureCanvas.getContext('2d');
+
+  function codeMetrics(o) {
+    const sc = clamp(Number(o.sc) || 1, 0.2, 6);
+    const w = Math.max(80, Number(o.w) || 320);
+    const logical = highlightLines(o.code || '', o.lang);
+    const showGutter = logical.length > 1;
+    const digits = String(Math.max(1, logical.length)).length;
+    const gutter = showGutter ? (digits * 8 + 14) * sc : 0;
+    const avail = Math.max(0, w - 2 * CODE_PAD * sc - gutter);
+    mctx.font = `${CODE_SIZE * sc}px ${CODE_FONT}`;
+    const cw = Math.max(1, mctx.measureText('0').width);
+    const cols = Math.max(8, Math.floor(avail / cw));
+    const visual = wrapCodeLines(logical, cols);
+    const height = Math.max(30, Math.round((CODE_HEAD + CODE_PAD * 2) * sc + Math.max(1, visual.length) * CODE_LINE * sc));
+    return { sc, w, logical, showGutter, digits, gutter, visual, height };
+  }
+
+  function codeRequiredHeight(o) {
+    return codeMetrics(o).height;
+  }
+
   const undoStack = [];
   const redoStack = [];
   const HISTORY_MAX = 40;
@@ -263,7 +285,10 @@ export function mountBoard(hostEl, { page, onExit }) {
         obj.h = clamp(n(obj.h, 120), 30, 4000);
         obj.lang = LANG_LIST.some((l) => l.id === obj.lang) ? obj.lang : 'javascript';
         obj.sc = clamp(n(obj.sc, 1), 0.2, 6);
+        if (obj.fx) obj.fx = true;
+        else delete obj.fx;
         obj.code = String(obj.code ?? '').slice(0, 40000);
+        obj.h = Math.max(obj.h, codeRequiredHeight(obj));
       } else if (obj.t === 'img') {
         obj.w = clamp(n(obj.w, 320), 20, 4000);
         obj.h = clamp(n(obj.h, 240), 20, 4000);
@@ -693,9 +718,10 @@ export function mountBoard(hostEl, { page, onExit }) {
     const key = [o.lang, o.w, o.h, o.sc || 1, o.code].join('\u0001');
     const hit = codeCache.get(o.id);
     if (hit && hit.key === key) return hit.canvas;
-    const w = Math.max(80, Number(o.w) || 320);
+    const info = codeMetrics(o);
+    const w = info.w;
     const h = Math.max(30, Number(o.h) || 120);
-    const sc = clamp(Number(o.sc) || 1, 0.2, 6);
+    const sc = info.sc;
     const scale = 2;
     const cv = document.createElement('canvas');
     cv.width = Math.max(1, Math.round(w * scale));
@@ -726,8 +752,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     c.textAlign = 'left';
     c.fillText(langLabel(o.lang).toUpperCase(), 27 * sc, headH / 2 + 0.5 * sc);
     c.globalAlpha = 1;
-    const lines = highlightLines(o.code || '', o.lang);
-    const gutter = lines.length > 1 ? (String(lines.length).length * 8 + 14) * sc : 0;
+    const { visual, gutter, digits } = info;
     c.font = `${CODE_SIZE * sc}px ${CODE_FONT}`;
     c.textBaseline = 'top';
     c.save();
@@ -736,14 +761,15 @@ export function mountBoard(hostEl, { page, onExit }) {
     c.clip();
     let y = headH + pad - 3 * sc;
     const left = pad + gutter;
-    for (let i = 0; i < lines.length; i += 1) {
+    for (let i = 0; i < visual.length; i += 1) {
       if (y > h) break;
-      if (gutter) {
+      const line = visual[i];
+      if (gutter && line.num) {
         c.fillStyle = pal.com;
-        c.fillText(String(i + 1).padStart(String(lines.length).length, ' '), pad, y);
+        c.fillText(String(line.num).padStart(digits, ' '), pad, y);
       }
       let x = left;
-      for (const tok of lines[i]) {
+      for (const tok of line.tokens) {
         c.fillStyle = tok.c;
         c.fillText(tok.t, x, y);
         x += c.measureText(tok.t).width;
@@ -1670,6 +1696,7 @@ export function mountBoard(hostEl, { page, onExit }) {
   }
 
   function setTool(next) {
+    canvas.style.cursor = '';
     if (next === 'image') {
       imgInput.click();
       return;
@@ -1925,7 +1952,6 @@ export function mountBoard(hostEl, { page, onExit }) {
           if (Math.hypot(sp.sx - hx, sp.sy - hy) <= 13) {
             interaction = {
               type: 'resize', obj: sel, start: w, origW: sel.w, origH: sel.h, origX: sel.x, origY: sel.y,
-              origScale: Number(sel.sc) || 1,
               preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
             };
             return;
@@ -2012,15 +2038,9 @@ export function mountBoard(hostEl, { page, onExit }) {
       o.w = clamp(Math.round(it.origW + dx), 60, 3200);
       o.h = Math.max(40, Math.round(o.w * (it.origH / it.origW)));
     } else if (o.t === 'code') {
-      const rw = (it.origW + dx) / Math.max(1, it.origW);
-      const rh = (it.origH + dy) / Math.max(1, it.origH);
-      let factor = clamp((rw + rh) / 2, 0.1, 6);
-      const minF = Math.max(80 / Math.max(1, it.origW), 30 / Math.max(1, it.origH), 0.2);
-      const maxF = Math.min(2400 / Math.max(1, it.origW), 4000 / Math.max(1, it.origH), 6);
-      factor = clamp(factor, minF, maxF);
-      o.w = Math.round(it.origW * factor);
-      o.h = Math.round(it.origH * factor);
-      o.sc = clamp((Number(it.origScale) || 1) * factor, 0.2, 6);
+      o.w = clamp(Math.round(it.origW + dx), CODE_MIN_W, 2400);
+      o.fx = true;
+      o.h = codeRequiredHeight(o);
     }
     requestDraw();
     throttlePut(o);
@@ -2142,6 +2162,11 @@ export function mountBoard(hostEl, { page, onExit }) {
       requestDraw();
     }
     const w = toWorld(lp.sx, lp.sy);
+    if (!interaction && tool === 'select' && e.pointerType !== 'touch') {
+      const hover = hitTest(w.x, w.y);
+      const want = hover && hover.t === 'code' ? 'text' : '';
+      if (canvas.style.cursor !== want) canvas.style.cursor = want;
+    }
     if (e.pointerType !== 'touch' || interaction) sendCursor(w.x, w.y);
     if (interaction && interaction.type === 'pinch') {
       movePinch();
@@ -2193,11 +2218,21 @@ export function mountBoard(hostEl, { page, onExit }) {
       }
     } else if (it.type === 'marquee') finishMarquee(it);
     else if (it.type === 'drag' || it.type === 'resize') finishMove(it);
+    if (it.type === 'drag' && !it.moved && e.type === 'pointerup' && tool === 'select' && it.items && it.items.length === 1) {
+      const target = it.items[0].obj;
+      if (target && target.t === 'code' && objById(target.id)) {
+        selectedIds.clear();
+        selectedIds.add(target.id);
+        requestDraw();
+        openEditor(target, {});
+      }
+    }
     requestDraw();
   }
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', endPointer);
   canvas.addEventListener('pointerleave', () => {
+    canvas.style.cursor = '';
     if (eraserCursor) {
       eraserCursor = null;
       requestDraw();
@@ -2327,6 +2362,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       inputEl.value = obj.text || '';
     } else if (obj.t === 'code') {
       const pal = paletteOf(obj.lang);
+      obj.h = Math.max(Number(obj.h) || 120, codeRequiredHeight(obj));
       wrap.style.left = `${(obj.x - cam.x) * cam.zoom}px`;
       wrap.style.top = `${(obj.y - cam.y) * cam.zoom}px`;
       wrap.innerHTML = `<div class="wb-edit-code" style="width:${obj.w}px;height:${obj.h}px">
@@ -2356,7 +2392,8 @@ export function mountBoard(hostEl, { page, onExit }) {
         linesEl.style.transform = `translateY(${-inputEl.scrollTop}px)`;
       };
       const updateGutter = () => {
-        const count = Math.max(1, inputEl.value.split('\n').length);
+        const logical = highlightLines(inputEl.value, obj.lang);
+        const count = Math.max(1, logical.length);
         const gw = (String(count).length * 8 + 14) * sc;
         boxEl.style.setProperty('--code-gutter', `${gw}px`);
         const padTop = (CODE_PAD - 3) * sc;
@@ -2370,7 +2407,12 @@ export function mountBoard(hostEl, { page, onExit }) {
         inputEl.style.fontSize = `${CODE_SIZE * sc}px`;
         inputEl.style.lineHeight = `${CODE_LINE * sc}px`;
         inputEl.style.padding = pad;
-        linesEl.textContent = Array.from({ length: count }, (_, i) => String(i + 1)).join('\n');
+        const avail = Math.max(0, (Number(obj.w) || 240) - 2 * CODE_PAD * sc - gw);
+        mctx.font = `${CODE_SIZE * sc}px ${CODE_FONT}`;
+        const cw = Math.max(1, mctx.measureText('0').width);
+        const cols = Math.max(8, Math.floor(avail / cw));
+        const visual = wrapCodeLines(logical, cols);
+        linesEl.textContent = visual.map((line) => (line.num ? String(line.num) : '')).join('\n');
       };
       const renderHl = () => {
         const lines = highlightLines(inputEl.value, obj.lang);
@@ -2379,10 +2421,12 @@ export function mountBoard(hostEl, { page, onExit }) {
         syncScroll();
       };
       const growCode = () => {
-        const m = measureCode(obj.code || '', obj.lang);
         const cs = clamp(Number(obj.sc) || 1, 0.2, 6);
-        obj.w = Math.max(Number(obj.w) || 240, Math.round(m.width * cs));
-        obj.h = Math.max(Number(obj.h) || 120, Math.round(m.height * cs));
+        if (!obj.fx) {
+          const m = measureCode(obj.code || '', obj.lang);
+          obj.w = Math.max(Number(obj.w) || 240, Math.min(2400, Math.round(m.width * cs)));
+        }
+        obj.h = Math.max(Number(obj.h) || 120, codeRequiredHeight(obj));
         const box = wrap.querySelector('.wb-edit-code');
         if (box) {
           box.style.width = `${obj.w}px`;
@@ -2485,6 +2529,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     } catch {
       /* ignore */
     }
+    if (o.t === 'code') o.h = codeRequiredHeight(o);
     const emptyText = o.t === 'text' && !String(o.text || '').trim();
     if (emptyText) {
       removeIds([o.id], Date.now(), true);

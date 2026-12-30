@@ -616,11 +616,13 @@
 .wb-edit-code-hl {
   position: absolute;
   left: 0;
+  right: 0;
   top: 0;
   margin: 0;
   padding: 11px 14px 11px calc(var(--code-gutter, 14px) + 14px);
   font: 13px/19px var(--mono);
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   tab-size: 2;
   pointer-events: none;
   will-change: transform;
@@ -639,8 +641,10 @@
   color: transparent;
   -webkit-text-fill-color: transparent;
   font: 13px/19px var(--mono);
-  white-space: pre;
-  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: hidden;
+  overflow-y: auto;
   tab-size: 2;
 }
 .wb-edit-code-text::selection { background: rgba(99, 102, 241, .42); }

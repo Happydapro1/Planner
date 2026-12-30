@@ -19,7 +19,23 @@ const HL_SIZES = [14, 24, 36, 52];
 const TEXT_SIZES = [16, 22, 30, 44];
 const SHAPE_SIZES = [2, 4, 8, 14];
 const ERASER_SIZES = [10, 18, 30, 46];
-const OBJECT_TYPES = new Set(['stroke', 'text', 'note', 'rect', 'ellipse', 'line', 'arrow', 'code', 'img']);
+const OBJECT_TYPES = new Set(['stroke', 'text', 'note', 'rect', 'ellipse', 'triangle', 'diamond', 'pentagon', 'hexagon', 'star', 'line', 'arrow', 'doubleArrow', 'code', 'img']);
+const CLOSED_SHAPES = new Set(['rect', 'ellipse', 'triangle', 'diamond', 'pentagon', 'hexagon', 'star']);
+const SHAPES = [
+  ['rect', 'Rectangle', '<rect x="4" y="5" width="16" height="14" rx="1.5"/>'],
+  ['ellipse', 'Ellipse', '<ellipse cx="12" cy="12" rx="8.5" ry="7"/>'],
+  ['triangle', 'Triangle', '<path d="M12 4l8.5 15h-17L12 4z"/>'],
+  ['diamond', 'Diamond', '<path d="M12 3l9 9-9 9-9-9 9-9z"/>'],
+  ['pentagon', 'Pentagon', '<path d="M12 3l8.6 6.2-3.3 10H6.7L3 9.2 12 3z"/>'],
+  ['hexagon', 'Hexagon', '<path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9L12 3z"/>'],
+  ['star', 'Star', '<path d="M12 3l2.7 5.9 6.4.7-4.7 4.4 1.2 6.3L12 17.2 6.4 20.3l1.2-6.3L2.9 9.6l6.4-.7L12 3z"/>'],
+  ['line', 'Line', '<path d="M5 19L19 5"/>'],
+  ['arrow', 'Arrow', '<path d="M5 19L19 5M19 5h-7M19 5v7"/>'],
+  ['doubleArrow', 'Double arrow', '<path d="M4 12h16M4 12l4-4M4 12l4 4M20 12l-4-4M20 12l-4 4"/>'],
+];
+const SHAPE_KINDS = new Set(SHAPES.map((s) => s[0]));
+const SHAPES_ICON = '<rect x="3" y="3" width="8" height="8" rx="1.5"/><circle cx="17" cy="7" r="4"/><path d="M7 13l4.5 8h-9L7 13z"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>';
+const svgIcon = (paths) => `<span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg></span>`;
 const USER_COLORS = ['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#06b6d4', '#8b5cf6', '#ef4444', '#14b8a6'];
 const FONT_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif';
 const TOOL_BUTTONS = [
@@ -30,9 +46,7 @@ const TOOL_BUTTONS = [
   ['eraser', 'Eraser', 'E', 'eraser'],
   ['text', 'Text', 'T', 'text'],
   ['note', 'Sticky note', 'N', 'note'],
-  ['rect', 'Rectangle', 'R', 'square'],
-  ['ellipse', 'Ellipse', 'O', 'circle'],
-  ['arrow', 'Arrow', 'L', 'arrowTool'],
+  ['shapes', 'Shapes', 'S', 'shapes'],
   ['code', 'Code block', 'C', 'code'],
   ['image', 'Add image', '', 'image'],
   ['pdf', 'Import PDF', '', 'pdf'],
@@ -109,6 +123,7 @@ export function mountBoard(hostEl, { page, onExit }) {
   const tomb = new Map();
   let selectedId = '';
   let tool = 'select';
+  let lastShape = 'rect';
   let color = COLORS[0];
   let noteColor = NOTE_COLORS[0];
   let sizeIdx = 1;
@@ -155,7 +170,12 @@ export function mountBoard(hostEl, { page, onExit }) {
       </div>
       <div class="wb-props" data-wb-props hidden></div>
       <div class="wb-tools" role="toolbar" aria-label="Whiteboard tools">
-        ${TOOL_BUTTONS.map(([id, label, key, ico]) => `<button type="button" class="wb-tool" data-tool="${id}" title="${label}${key ? ` (${key})` : ''}" aria-label="${label}">${icon(ico)}</button>`).join('')}
+        ${TOOL_BUTTONS.map(([id, label, key, ico]) => id === 'shapes'
+    ? `<button type="button" class="wb-tool" data-tool="shapes" title="${label}${key ? ` (${key})` : ''}" aria-label="${label}" aria-haspopup="true" aria-expanded="false">${svgIcon(SHAPES_ICON)}</button>`
+    : `<button type="button" class="wb-tool" data-tool="${id}" title="${label}${key ? ` (${key})` : ''}" aria-label="${label}">${icon(ico)}</button>`).join('')}
+      </div>
+      <div class="wb-shapes-menu" data-shape-menu role="menu" aria-label="Shapes" hidden>
+        ${SHAPES.map(([id, label, svg]) => `<button type="button" class="wb-shape-item" data-shape="${id}" title="${label}" aria-label="${label}" role="menuitem">${svgIcon(svg)}<span>${label}</span></button>`).join('')}
       </div>
       <div class="wb-zoom">
         <button type="button" data-zoom-out title="Zoom out" aria-label="Zoom out">${icon('zoomOut')}</button>
@@ -181,6 +201,8 @@ export function mountBoard(hostEl, { page, onExit }) {
   const overlayEl = editor.querySelector('[data-wb-overlay]');
   const zoomValEl = editor.querySelector('[data-zoom-fit]');
   const menuEl = editor.querySelector('[data-wb-menu]');
+  const shapeMenuEl = editor.querySelector('[data-shape-menu]');
+  const shapesBtn = toolsEl.querySelector('[data-tool="shapes"]');
   const imgInput = editor.querySelector('[data-wb-img]');
   const pdfInput = editor.querySelector('[data-wb-pdf]');
   const undoBtn = editor.querySelector('[data-wb-undo]');
@@ -273,70 +295,96 @@ export function mountBoard(hostEl, { page, onExit }) {
 
   /** Smooth variable-width outline around the points (pressure or speed gives the width). */
   function buildStroke(o) {
-    const pts = o.pts || [];
+    const raw = o.pts || [];
     const isHl = o.tool === 'highlighter';
     const size = Number(o.size) || 4;
     const path = new Path2D();
     const key = strokeKey(o);
-    if (!pts.length) return { key, path: null, bounds: null };
-    if (pts.length === 1) {
-      const x = pts[0][0];
-      const y = pts[0][1];
-      const r = Math.max(0.5, size / 2);
+    if (!raw.length) return { key, path: null, bounds: null };
+    const X = [];
+    const Y = [];
+    const R = [];
+    for (const p of raw) {
+      const x = Number(p[0]);
+      const y = Number(p[1]);
+      const len = X.length;
+      if (len && Math.abs(x - X[len - 1]) < 0.01 && Math.abs(y - Y[len - 1]) < 0.01) continue;
+      X.push(x);
+      Y.push(y);
+      const pres = isHl ? 1 : clamp(Number(p[2]) || 0.5, 0.2, 1);
+      R.push(Math.max(0.3, isHl ? size / 2 : (size / 2) * (0.55 + 0.8 * pres)));
+    }
+    const n = X.length;
+    if (!n) return { key, path: null, bounds: null };
+    if (n === 1) {
+      const x = X[0];
+      const y = Y[0];
+      const r = R[0];
       path.arc(x, y, r, 0, Math.PI * 2);
       return { key, path, bounds: { minX: x - r, minY: y - r, maxX: x + r, maxY: y + r } };
     }
-    const n = pts.length;
+    if (n > 2) {
+      // Ease hand jitter out of the centre line; the first and last points stay fixed.
+      for (let pass = 0; pass < 2; pass += 1) {
+        const px = X.slice();
+        const py = Y.slice();
+        for (let i = 1; i < n - 1; i += 1) {
+          X[i] = (px[i - 1] + px[i] * 2 + px[i + 1]) * 0.25;
+          Y[i] = (py[i - 1] + py[i] * 2 + py[i + 1]) * 0.25;
+        }
+      }
+      // Smooth the width too, so quick speed changes do not make bumps.
+      for (let pass = 0; pass < 2; pass += 1) {
+        const pr = R.slice();
+        for (let i = 1; i < n - 1; i += 1) R[i] = (pr[i - 1] + pr[i] * 2 + pr[i + 1]) * 0.25;
+      }
+    }
     const L = [];
-    const R = [];
-    const rad = [];
+    const Rt = [];
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
     let maxY = -Infinity;
     for (let i = 0; i < n; i += 1) {
-      const p = pts[i];
-      const prev = pts[Math.max(0, i - 1)];
-      const next = pts[Math.min(n - 1, i + 1)];
-      let dx = next[0] - prev[0];
-      let dy = next[1] - prev[1];
+      const prev = Math.max(0, i - 1);
+      const next = Math.min(n - 1, i + 1);
+      let dx = X[next] - X[prev];
+      let dy = Y[next] - Y[prev];
       const len = Math.hypot(dx, dy) || 1;
       dx /= len;
       dy /= len;
-      const pres = isHl ? 1 : clamp(Number(p[2]) || 0.5, 0.2, 1);
-      const r = isHl ? size / 2 : (size / 2) * (0.55 + 0.8 * pres);
-      rad.push(r);
-      L.push([p[0] - dy * r, p[1] + dx * r]);
-      R.push([p[0] + dy * r, p[1] - dx * r]);
-      minX = Math.min(minX, p[0] - r);
-      maxX = Math.max(maxX, p[0] + r);
-      minY = Math.min(minY, p[1] - r);
-      maxY = Math.max(maxY, p[1] + r);
+      const r = R[i];
+      L.push([X[i] - dy * r, Y[i] + dx * r]);
+      Rt.push([X[i] + dy * r, Y[i] - dx * r]);
+      minX = Math.min(minX, X[i] - r);
+      maxX = Math.max(maxX, X[i] + r);
+      minY = Math.min(minY, Y[i] - r);
+      maxY = Math.max(maxY, Y[i] + r);
     }
-    let edx = pts[n - 1][0] - pts[n - 2][0];
-    let edy = pts[n - 1][1] - pts[n - 2][1];
+    let edx = X[n - 1] - X[n - 2];
+    let edy = Y[n - 1] - Y[n - 2];
     const el = Math.hypot(edx, edy) || 1;
     edx /= el;
     edy /= el;
-    const endTipX = pts[n - 1][0] + edx * rad[n - 1];
-    const endTipY = pts[n - 1][1] + edy * rad[n - 1];
-    let sdx = pts[1][0] - pts[0][0];
-    let sdy = pts[1][1] - pts[0][1];
+    const endTipX = X[n - 1] + edx * R[n - 1];
+    const endTipY = Y[n - 1] + edy * R[n - 1];
+    let sdx = X[1] - X[0];
+    let sdy = Y[1] - Y[0];
     const sl = Math.hypot(sdx, sdy) || 1;
     sdx /= sl;
     sdy /= sl;
-    const startTipX = pts[0][0] - sdx * rad[0];
-    const startTipY = pts[0][1] - sdy * rad[0];
+    const startTipX = X[0] - sdx * R[0];
+    const startTipY = Y[0] - sdy * R[0];
     path.moveTo(L[0][0], L[0][1]);
     for (let i = 1; i < n - 1; i += 1) {
       path.quadraticCurveTo(L[i][0], L[i][1], (L[i][0] + L[i + 1][0]) / 2, (L[i][1] + L[i + 1][1]) / 2);
     }
     path.lineTo(L[n - 1][0], L[n - 1][1]);
-    path.quadraticCurveTo(endTipX, endTipY, R[n - 1][0], R[n - 1][1]);
+    path.quadraticCurveTo(endTipX, endTipY, Rt[n - 1][0], Rt[n - 1][1]);
     for (let i = n - 2; i >= 1; i -= 1) {
-      path.quadraticCurveTo(R[i][0], R[i][1], (R[i][0] + R[i - 1][0]) / 2, (R[i][1] + R[i - 1][1]) / 2);
+      path.quadraticCurveTo(Rt[i][0], Rt[i][1], (Rt[i][0] + Rt[i - 1][0]) / 2, (Rt[i][1] + Rt[i - 1][1]) / 2);
     }
-    path.lineTo(R[0][0], R[0][1]);
+    path.lineTo(Rt[0][0], Rt[0][1]);
     path.quadraticCurveTo(startTipX, startTipY, L[0][0], L[0][1]);
     path.closePath();
     return { key, path, bounds: { minX, minY, maxX, maxY } };
@@ -504,13 +552,27 @@ export function mountBoard(hostEl, { page, onExit }) {
     }
   }
 
+  function polygonPath(c, sides, cx, cy, rx, ry, rotation) {
+    c.beginPath();
+    for (let i = 0; i < sides; i += 1) {
+      const a = rotation + (i * Math.PI * 2) / sides;
+      const px = cx + Math.cos(a) * rx;
+      const py = cy + Math.sin(a) * ry;
+      if (i === 0) c.moveTo(px, py);
+      else c.lineTo(px, py);
+    }
+    c.closePath();
+    c.stroke();
+  }
+
   function drawShape(c, o) {
     const x = Math.min(o.x, o.x + o.w);
     const y = Math.min(o.y, o.y + o.h);
     const w = Math.abs(o.w);
     const h = Math.abs(o.h);
+    const size = Number(o.size) || 3;
     c.strokeStyle = o.color;
-    c.lineWidth = Number(o.size) || 3;
+    c.lineWidth = size;
     c.lineCap = 'round';
     c.lineJoin = 'round';
     if (o.t === 'rect') {
@@ -520,24 +582,57 @@ export function mountBoard(hostEl, { page, onExit }) {
       c.beginPath();
       c.ellipse(x + w / 2, y + h / 2, Math.max(0.1, w / 2), Math.max(0.1, h / 2), 0, 0, Math.PI * 2);
       c.stroke();
+    } else if (o.t === 'triangle') {
+      polygonPath(c, 3, x + w / 2, y + h / 2, w / 2, h / 2, -Math.PI / 2);
+    } else if (o.t === 'diamond') {
+      c.beginPath();
+      c.moveTo(x + w / 2, y);
+      c.lineTo(x + w, y + h / 2);
+      c.lineTo(x + w / 2, y + h);
+      c.lineTo(x, y + h / 2);
+      c.closePath();
+      c.stroke();
+    } else if (o.t === 'pentagon') {
+      polygonPath(c, 5, x + w / 2, y + h / 2, w / 2, h / 2, -Math.PI / 2);
+    } else if (o.t === 'hexagon') {
+      polygonPath(c, 6, x + w / 2, y + h / 2, w / 2, h / 2, 0);
+    } else if (o.t === 'star') {
+      c.beginPath();
+      for (let i = 0; i < 10; i += 1) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        const k = i % 2 === 0 ? 1 : 0.45;
+        const px = x + w / 2 + Math.cos(a) * (w / 2) * k;
+        const py = y + h / 2 + Math.sin(a) * (h / 2) * k;
+        if (i === 0) c.moveTo(px, py);
+        else c.lineTo(px, py);
+      }
+      c.closePath();
+      c.stroke();
     } else if (o.t === 'line') {
       c.beginPath();
       c.moveTo(o.x, o.y);
       c.lineTo(o.x + o.w, o.y + o.h);
       c.stroke();
-    } else if (o.t === 'arrow') {
+    } else if (o.t === 'arrow' || o.t === 'doubleArrow') {
+      const x1 = o.x;
+      const y1 = o.y;
       const x2 = o.x + o.w;
       const y2 = o.y + o.h;
       c.beginPath();
-      c.moveTo(o.x, o.y);
+      c.moveTo(x1, y1);
       c.lineTo(x2, y2);
       c.stroke();
       const ang = Math.atan2(o.h, o.w);
-      const head = Math.max(10, (Number(o.size) || 3) * 3.5);
+      const head = Math.max(10, size * 3.5);
       c.beginPath();
       c.moveTo(x2 - head * Math.cos(ang - 0.45), y2 - head * Math.sin(ang - 0.45));
       c.lineTo(x2, y2);
       c.lineTo(x2 - head * Math.cos(ang + 0.45), y2 - head * Math.sin(ang + 0.45));
+      if (o.t === 'doubleArrow') {
+        c.moveTo(x1 + head * Math.cos(ang - 0.45), y1 + head * Math.sin(ang - 0.45));
+        c.lineTo(x1, y1);
+        c.lineTo(x1 + head * Math.cos(ang + 0.45), y1 + head * Math.sin(ang + 0.45));
+      }
       c.stroke();
     }
   }
@@ -1403,7 +1498,25 @@ export function mountBoard(hostEl, { page, onExit }) {
 
   function updateToolButtons() {
     toolsEl.querySelectorAll('[data-tool]').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.dataset.tool === tool);
+      const id = btn.dataset.tool;
+      const on = id === 'shapes' ? SHAPE_KINDS.has(tool) : id === tool;
+      btn.classList.toggle('is-active', on);
+    });
+  }
+
+  function closeShapeMenu() {
+    if (!shapeMenuEl || shapeMenuEl.hidden) return;
+    shapeMenuEl.hidden = true;
+    if (shapesBtn) shapesBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function openShapeMenu() {
+    if (!shapeMenuEl) return;
+    shapeMenuEl.hidden = false;
+    if (shapesBtn) shapesBtn.setAttribute('aria-expanded', 'true');
+    const cur = SHAPE_KINDS.has(tool) ? tool : lastShape;
+    shapeMenuEl.querySelectorAll('[data-shape]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.shape === cur);
     });
   }
 
@@ -1416,8 +1529,25 @@ export function mountBoard(hostEl, { page, onExit }) {
       openPdfModal();
       return;
     }
-    if (!TOOL_BUTTONS.some((b) => b[0] === next)) return;
+    if (next === 'shapes') {
+      if (SHAPE_KINDS.has(tool)) {
+        if (shapeMenuEl && shapeMenuEl.hidden) openShapeMenu();
+        else closeShapeMenu();
+        return;
+      }
+      if (editing) closeEditor();
+      tool = lastShape;
+      if (interaction && interaction.type !== 'pinch') cancelInteraction();
+      updateToolButtons();
+      updateProps();
+      editor.dataset.tool = tool;
+      openShapeMenu();
+      return;
+    }
+    if (!TOOL_BUTTONS.some((b) => b[0] === next) && !SHAPE_KINDS.has(next)) return;
     if (editing) closeEditor();
+    closeShapeMenu();
+    if (SHAPE_KINDS.has(next)) lastShape = next;
     tool = next;
     if (interaction && interaction.type !== 'pinch') cancelInteraction();
     updateToolButtons();
@@ -1426,8 +1556,9 @@ export function mountBoard(hostEl, { page, onExit }) {
   }
 
   function updateProps() {
-    const showColors = ['pen', 'highlighter', 'text', 'rect', 'ellipse', 'arrow', 'note'].includes(tool);
-    const showSizes = ['pen', 'highlighter', 'eraser', 'text', 'rect', 'ellipse', 'arrow'].includes(tool);
+    const isShape = SHAPE_KINDS.has(tool);
+    const showColors = ['pen', 'highlighter', 'text', 'note'].includes(tool) || isShape;
+    const showSizes = ['pen', 'highlighter', 'eraser', 'text'].includes(tool) || isShape;
     if (!showColors && !showSizes) {
       propsEl.hidden = true;
       propsEl.innerHTML = '';
@@ -1438,7 +1569,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     if (tool === 'highlighter') sizes = HL_SIZES;
     else if (tool === 'text') sizes = TEXT_SIZES;
     else if (tool === 'eraser') sizes = ERASER_SIZES;
-    else if (tool === 'rect' || tool === 'ellipse' || tool === 'arrow') sizes = SHAPE_SIZES;
+    else if (isShape) sizes = SHAPE_SIZES;
     const cols = tool === 'note' ? NOTE_COLORS : COLORS;
     const cur = tool === 'note' ? noteColor : color;
     let html = '';
@@ -1457,6 +1588,14 @@ export function mountBoard(hostEl, { page, onExit }) {
   toolsEl.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-tool]');
     if (btn) setTool(btn.dataset.tool);
+  });
+
+  shapeMenuEl?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-shape]');
+    if (!btn) return;
+    const kind = btn.dataset.shape;
+    if (!SHAPE_KINDS.has(kind)) return;
+    setTool(kind);
   });
 
   propsEl.addEventListener('click', (e) => {
@@ -1528,15 +1667,15 @@ export function mountBoard(hostEl, { page, onExit }) {
     const dx = w.x - last[0];
     const dy = w.y - last[1];
     const dist = Math.hypot(dx, dy);
-    if (dist < 0.9 / cam.zoom) return;
-    const nx = last[0] + dx * 0.55;
-    const ny = last[1] + dy * 0.55;
+    if (dist < 0.7 / cam.zoom) return;
+    const nx = w.x;
+    const ny = w.y;
     const dt = Math.max(1, e.timeStamp - it.lastT);
     const speed = dist / dt;
     let p = e.pointerType === 'pen' && e.pressure > 0 && e.pressure < 1
       ? e.pressure
-      : clamp(0.72 - speed * 0.28, 0.22, 0.85);
-    p = it.lastP + (p - it.lastP) * 0.45;
+      : clamp(0.74 - speed * 0.22, 0.3, 0.85);
+    p = it.lastP + (p - it.lastP) * 0.4;
     it.lastP = p;
     it.lastT = e.timeStamp;
     pts.push([round2(nx), round2(ny), round2(p)]);
@@ -1592,7 +1731,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     let dx = s.w;
     let dy = s.h;
     if (Math.abs(dx) < 4 && Math.abs(dy) < 4) {
-      if (s.t === 'arrow' || s.t === 'line') {
+      if (!CLOSED_SHAPES.has(s.t)) {
         requestDraw();
         return;
       }
@@ -1600,7 +1739,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       dy = 110;
     }
     const obj = { ...s, m: Date.now() };
-    if (obj.t === 'rect' || obj.t === 'ellipse') {
+    if (CLOSED_SHAPES.has(obj.t)) {
       obj.x = Math.round(Math.min(it.start.x, it.start.x + dx));
       obj.y = Math.round(Math.min(it.start.y, it.start.y + dy));
       obj.w = Math.round(Math.abs(dx));
@@ -1754,6 +1893,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       return;
     }
     closeMenu();
+    closeShapeMenu();
     pointers.set(e.pointerId, { sx: e.clientX, sy: e.clientY });
     if (e.pointerType === 'touch' && pointers.size === 2) {
       cancelInteraction();
@@ -1782,7 +1922,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     else if (tool === 'text') createTextAt(w);
     else if (tool === 'note') createNoteAt(w);
     else if (tool === 'code') createCodeAt(w);
-    else if (tool === 'rect' || tool === 'ellipse' || tool === 'arrow') startShape(w, e);
+    else if (SHAPE_KINDS.has(tool)) startShape(w, e);
   });
 
   canvas.addEventListener('pointermove', (e) => {
@@ -1825,6 +1965,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     }
     if (interaction.pointerId !== e.pointerId) return;
     const it = interaction;
+    if (it.type === 'draw' && e.type === 'pointerup') appendDrawPoint(e);
     interaction = null;
     editor.classList.remove('is-panning');
     if (it.type === 'draw') finishDraw(it);
@@ -1905,6 +2046,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     setLocalObject(obj);
     selectedId = obj.id;
     requestDraw();
+    setTool('select');
     openEditor(obj, { isNew: true, preSnap });
   }
 
@@ -2357,6 +2499,7 @@ export function mountBoard(hostEl, { page, onExit }) {
 
   function onDocDown(e) {
     if (!menuEl.hidden && !e.target.closest('.wb-menu-wrap')) closeMenu();
+    if (shapeMenuEl && !shapeMenuEl.hidden && !e.target.closest('[data-shape-menu]') && !e.target.closest('[data-tool="shapes"]')) closeShapeMenu();
   }
   document.addEventListener('pointerdown', onDocDown, true);
 
@@ -2494,6 +2637,7 @@ export function mountBoard(hostEl, { page, onExit }) {
         requestDraw();
       }
       closeMenu();
+      closeShapeMenu();
       return;
     }
     if (e.key === '+' || e.key === '=') {
@@ -2508,7 +2652,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       fitBounds();
       return;
     }
-    const map = { v: 'select', h: 'hand', p: 'pen', m: 'highlighter', e: 'eraser', t: 'text', n: 'note', r: 'rect', o: 'ellipse', l: 'arrow', c: 'code' };
+    const map = { v: 'select', h: 'hand', p: 'pen', m: 'highlighter', e: 'eraser', t: 'text', n: 'note', s: 'shapes', r: 'rect', o: 'ellipse', l: 'arrow', c: 'code' };
     const pick = map[e.key.toLowerCase()];
     if (pick) {
       e.preventDefault();

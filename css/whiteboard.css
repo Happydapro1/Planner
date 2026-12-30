@@ -191,7 +191,14 @@
 .wb-editor[data-tool="eraser"] .wb-canvas,
 .wb-editor[data-tool="rect"] .wb-canvas,
 .wb-editor[data-tool="ellipse"] .wb-canvas,
-.wb-editor[data-tool="arrow"] .wb-canvas { cursor: crosshair; }
+.wb-editor[data-tool="triangle"] .wb-canvas,
+.wb-editor[data-tool="diamond"] .wb-canvas,
+.wb-editor[data-tool="pentagon"] .wb-canvas,
+.wb-editor[data-tool="hexagon"] .wb-canvas,
+.wb-editor[data-tool="star"] .wb-canvas,
+.wb-editor[data-tool="line"] .wb-canvas,
+.wb-editor[data-tool="arrow"] .wb-canvas,
+.wb-editor[data-tool="doubleArrow"] .wb-canvas { cursor: crosshair; }
 .wb-editor[data-tool="text"] .wb-canvas,
 .wb-editor[data-tool="code"] .wb-canvas { cursor: text; }
 .wb-editor[data-tool="note"] .wb-canvas { cursor: copy; }
@@ -397,6 +404,45 @@
 .wb-tool:hover { background: var(--panel-2); color: var(--text); }
 .wb-tool.is-active { background: var(--accent); color: #fff; }
 
+/* shapes picker */
+.wb-shapes-menu {
+  position: absolute;
+  left: 50%;
+  bottom: 72px;
+  transform: translateX(-50%);
+  z-index: 18;
+  display: grid;
+  grid-template-columns: repeat(5, 66px);
+  gap: 4px;
+  padding: 8px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 96%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow);
+}
+.wb-shapes-menu[hidden] { display: none; }
+.wb-shape-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  padding: 8px 4px 6px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.15;
+  text-align: center;
+}
+.wb-shape-item .ico { display: grid; place-items: center; }
+.wb-shape-item .ico svg { width: 22px; height: 22px; }
+.wb-shape-item:hover { background: var(--panel-2); color: var(--text); }
+.wb-shape-item.is-active { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+
 /* zoom controls */
 .wb-zoom {
   position: absolute;
@@ -583,6 +629,7 @@
   .wb-online { display: none; }
   .wb-props { top: 54px; left: 8px; right: 8px; max-width: none; }
   .wb-tools { left: 8px; right: 8px; bottom: 54px; transform: none; max-width: none; }
+  .wb-shapes-menu { bottom: 110px; grid-template-columns: repeat(5, minmax(0, 1fr)); width: calc(100% - 16px); max-width: 380px; }
   .wb-zoom { right: 8px; bottom: 8px; }
   .wb-hint { display: none; }
   .wb-host { border-radius: var(--radius); }

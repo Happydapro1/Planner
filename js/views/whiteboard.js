@@ -6,7 +6,7 @@ import { openAuthModal } from '../account.js?v=20';
 import { icon, pageHead, toast, confirmDialog, promptDialog } from '../ui.js';
 import { esc } from '../util.js';
 import * as api from '../whiteboard/api.js?v=1';
-import { mountBoard } from '../whiteboard/board.js?v=4';
+import { mountBoard } from '../whiteboard/board.js?v=6';
 
 let userId = '';
 let pages = [];
@@ -458,7 +458,6 @@ export function renderWhiteboard(root, state) {
     loadedRow = null;
     loadingFor = '';
     loadErrorFor = '';
-    loadedRow = null;
   }
 
   if (!uid) {

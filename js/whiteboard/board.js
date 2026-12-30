@@ -813,9 +813,12 @@ export function mountBoard(hostEl, { page, onExit }) {
   function drawPdfHeader(c, o) {
     const hh = 34;
     const pad = 14;
+    const fw = o.frame ? frameWidth(o) : 0;
+    const hx = o.x - fw;
+    const hw = o.w + fw * 2;
     c.save();
     c.fillStyle = '#0b0d12';
-    c.fillRect(o.x, o.y - hh, o.w, hh);
+    c.fillRect(hx, o.y - hh, hw, hh);
     c.font = '600 13px ' + FONT_STACK;
     c.textBaseline = 'middle';
     const ty = o.y - hh / 2 + 0.5;
@@ -824,15 +827,15 @@ export function mountBoard(hostEl, { page, onExit }) {
     const name = String(o.pdfName || 'document.pdf').trim();
     const right = `Imported By ${String(o.importer || 'Guest')}`;
     const rw = c.measureText(right).width;
-    const maxLeft = Math.max(40, o.w - pad * 2 - rw - 18);
+    const maxLeft = Math.max(40, hw - pad * 2 - rw - 18);
     let shown = name;
     if (c.measureText(shown).width > maxLeft) {
       while (shown.length > 4 && c.measureText(shown + '…').width > maxLeft) shown = shown.slice(0, -1);
       shown += '…';
     }
-    c.fillText(shown, o.x + pad, ty);
+    c.fillText(shown, hx + pad, ty);
     c.textAlign = 'right';
-    c.fillText(right, o.x + o.w - pad, ty);
+    c.fillText(right, hx + hw - pad, ty);
     c.restore();
   }
 
@@ -1517,14 +1520,46 @@ export function mountBoard(hostEl, { page, onExit }) {
   let onlineHtml = '';
   let syncReplyTimer = null;
   let cursorTimer = null;
+  let cursorTrailTimer = 0;
+  let cursorPending = null;
   const syncSeen = [];
 
-  function sendCursor(wx, wy) {
-    if (!room) return;
-    const now = performance.now();
-    if (now - cursorSentAtRef.t < 55) return;
-    cursorSentAtRef.t = now;
+  function sendCursorNow(wx, wy) {
+    if (!room || destroyed) return;
+    cursorSentAtRef.t = performance.now();
     room.send('cursor', { from: me.id, name: me.name, x: round2(wx), y: round2(wy) });
+  }
+
+  function sendCursor(wx, wy) {
+    if (!room || destroyed) return;
+    const now = performance.now();
+    const wait = 55 - (now - cursorSentAtRef.t);
+    if (wait > 0) {
+      cursorPending = { x: wx, y: wy };
+      if (!cursorTrailTimer) {
+        cursorTrailTimer = setTimeout(() => {
+          cursorTrailTimer = 0;
+          if (!cursorPending) return;
+          const next = cursorPending;
+          cursorPending = null;
+          sendCursorNow(next.x, next.y);
+        }, wait);
+      }
+      return;
+    }
+    cursorPending = null;
+    sendCursorNow(wx, wy);
+  }
+
+  function sendCursorLeave() {
+    if (cursorTrailTimer) {
+      clearTimeout(cursorTrailTimer);
+      cursorTrailTimer = 0;
+    }
+    cursorPending = null;
+    cursorSentAtRef.t = 0;
+    if (!room || destroyed) return;
+    room.send('cursor', { from: me.id, name: me.name, gone: true });
   }
 
   function sendHello(reply = false) {
@@ -1657,9 +1692,17 @@ export function mountBoard(hostEl, { page, onExit }) {
     } else if (name === 'cursor') {
       if (!from || from === me.id) return;
       const p = ensurePeer(from, data.name);
-      p.cursor = { x: Number(data.x) || 0, y: Number(data.y) || 0 };
       p.lastSeen = Date.now();
-      positionCursor(p);
+      if (data.gone) {
+        p.cursor = null;
+        if (p.el) {
+          p.el.remove();
+          p.el = null;
+        }
+      } else {
+        p.cursor = { x: Number(data.x) || 0, y: Number(data.y) || 0 };
+        positionCursor(p);
+      }
     } else if (name === 'hello') {
       handleHello(from, data);
     } else if (name === 'bye') {
@@ -2269,6 +2312,7 @@ export function mountBoard(hostEl, { page, onExit }) {
   canvas.addEventListener('pointercancel', endPointer);
   canvas.addEventListener('pointerleave', () => {
     canvas.style.cursor = '';
+    if (!interaction) sendCursorLeave();
     if (eraserCursor) {
       eraserCursor = null;
       requestDraw();
@@ -3259,10 +3303,14 @@ export function mountBoard(hostEl, { page, onExit }) {
   /* ------------------------------------------------------ page life */
 
   function onPageHide() {
+    sendCursorLeave();
     if (dirty) runSave();
   }
   function onVisibility() {
-    if (document.visibilityState === 'hidden' && dirty) runSave();
+    if (document.visibilityState === 'hidden') {
+      sendCursorLeave();
+      if (dirty) runSave();
+    }
   }
   window.addEventListener('pagehide', onPageHide);
   document.addEventListener('visibilitychange', onVisibility);
@@ -3295,6 +3343,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     if (retryTimer) clearTimeout(retryTimer);
     if (titleTimer) clearTimeout(titleTimer);
     if (syncReplyTimer) clearTimeout(syncReplyTimer);
+    if (cursorTrailTimer) clearTimeout(cursorTrailTimer);
     for (const t of liveTimers.values()) clearTimeout(t);
     ro.disconnect();
     window.removeEventListener('keydown', onKeyDown);

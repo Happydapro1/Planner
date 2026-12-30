@@ -516,6 +516,26 @@ export function mountBoard(hostEl, { page, onExit }) {
     return o.t === 'img' || o.t === 'note' || o.t === 'code' || o.t === 'text';
   }
 
+  function nearResizeHandle(o, sx, sy, radius = 16) {
+    if (!o || !canResize(o)) return false;
+    const b = bboxOf(o);
+    if (!b) return false;
+    const pad = 6 / cam.zoom;
+    const hx = (b.x + b.w + pad - cam.x) * cam.zoom;
+    const hy = (b.y + b.h + pad - cam.y) * cam.zoom;
+    return Math.hypot(sx - hx, sy - hy) <= radius;
+  }
+
+  function placeEditHandle(el, obj) {
+    if (!el) return;
+    const hs = 16 / cam.zoom;
+    const pad = 6 / cam.zoom;
+    el.style.width = `${hs}px`;
+    el.style.height = `${hs}px`;
+    el.style.left = `${obj.w + pad - hs / 2}px`;
+    el.style.top = `${obj.h + pad - hs / 2}px`;
+  }
+
   function bboxOf(o) {
     if (!o) return null;
     if (o.t === 'stroke') {
@@ -1943,20 +1963,12 @@ export function mountBoard(hostEl, { page, onExit }) {
     const sp = localPos(e);
     if (selectedIds.size === 1) {
       const sel = objById(Array.from(selectedIds)[0]);
-      if (sel && canResize(sel)) {
-        const b = bboxOf(sel);
-        if (b) {
-          const pad = 6 / cam.zoom;
-          const hx = (b.x + b.w + pad - cam.x) * cam.zoom;
-          const hy = (b.y + b.h + pad - cam.y) * cam.zoom;
-          if (Math.hypot(sp.sx - hx, sp.sy - hy) <= 16) {
-            interaction = {
-              type: 'resize', obj: sel, start: w, origW: sel.w, origH: sel.h, origX: sel.x, origY: sel.y,
-              preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
-            };
-            return;
-          }
-        }
+      if (sel && nearResizeHandle(sel, sp.sx, sp.sy, 16)) {
+        interaction = {
+          type: 'resize', obj: sel, start: w, origW: sel.w, origH: sel.h, origX: sel.x, origY: sel.y,
+          preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
+        };
+        return;
       }
     }
     const hit = hitTest(w.x, w.y);
@@ -2124,15 +2136,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       let onHandle = false;
       if (edObj && tool === 'select' && selectedIds.size === 1) {
         const sel = objById(Array.from(selectedIds)[0]);
-        if (sel && sel === edObj && canResize(sel)) {
-          const b = bboxOf(sel);
-          if (b) {
-            const pad = 6 / cam.zoom;
-            const hx = (b.x + b.w + pad - cam.x) * cam.zoom;
-            const hy = (b.y + b.h + pad - cam.y) * cam.zoom;
-            onHandle = Math.hypot(lp.sx - hx, lp.sy - hy) <= 16;
-          }
-        }
+        if (sel && sel === edObj && canResize(sel)) onHandle = nearResizeHandle(sel, lp.sx, lp.sy, 16);
       }
       closeEditor();
       if (!onHandle) return;
@@ -2192,7 +2196,11 @@ export function mountBoard(hostEl, { page, onExit }) {
     const w = toWorld(lp.sx, lp.sy);
     if (!interaction && tool === 'select' && e.pointerType !== 'touch') {
       const hover = hitTest(w.x, w.y);
-      const want = hover && hover.t === 'code' ? 'text' : '';
+      let want = hover && hover.t === 'code' ? 'text' : '';
+      if (selectedIds.size === 1) {
+        const sel = objById(Array.from(selectedIds)[0]);
+        if (sel && nearResizeHandle(sel, lp.sx, lp.sy, 16)) want = 'nwse-resize';
+      }
       if (canvas.style.cursor !== want) canvas.style.cursor = want;
     }
     if (e.pointerType !== 'touch' || interaction) sendCursor(w.x, w.y);
@@ -2375,6 +2383,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     let inputEl = null;
     let codeRender = null;
     let codeGrow = null;
+    let codeHandleEl = null;
     if (obj.t === 'text') {
       wrap.style.left = `${(obj.x - cam.x) * cam.zoom}px`;
       wrap.style.top = `${(obj.y - cam.y) * cam.zoom}px`;
@@ -2460,6 +2469,7 @@ export function mountBoard(hostEl, { page, onExit }) {
           box.style.width = `${obj.w}px`;
           box.style.height = `${obj.h}px`;
         }
+        placeEditHandle(codeHandleEl, obj);
       };
       codeRender = renderHl;
       codeGrow = growCode;
@@ -2487,6 +2497,34 @@ export function mountBoard(hostEl, { page, onExit }) {
     if (!inputEl) return;
     overlayEl.appendChild(wrap);
     editing = { obj, inputEl, wrap, isNew, preSnap, changed: false };
+    if (obj.t === 'code') {
+      codeHandleEl = document.createElement('div');
+      codeHandleEl.className = 'wb-edit-resize';
+      codeHandleEl.setAttribute('aria-hidden', 'true');
+      wrap.appendChild(codeHandleEl);
+      placeEditHandle(codeHandleEl, obj);
+      codeHandleEl.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType !== 'pen') return;
+        e.preventDefault();
+        e.stopPropagation();
+        closeEditor();
+        const sel = objById(obj.id);
+        if (!sel || !canResize(sel)) return;
+        selectedIds.clear();
+        selectedIds.add(sel.id);
+        try {
+          canvas.setPointerCapture(e.pointerId);
+        } catch {
+          /* pointer capture is optional */
+        }
+        const w = pointerWorld(e);
+        interaction = {
+          type: 'resize', obj: sel, start: w, origW: sel.w, origH: sel.h, origX: sel.x, origY: sel.y,
+          preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
+        };
+        requestDraw();
+      });
+    }
 
     inputEl.addEventListener('input', () => {
       if (!editing || editing.obj !== obj) return;

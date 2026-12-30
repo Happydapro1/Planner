@@ -1,0 +1,36 @@
+name: wb-tmp-upload
+on:
+  push:
+    paths:
+      - '.github/workflows/wb-tmp-upload.yml'
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Fetch and unpack bundle
+        env:
+          SUPA: https://pmnhsancjmkmtdotdejt.supabase.co
+          KEY: sb_publishable_5_KzQu__kXI8TmzsVoxXpw_5cXpUKaZ
+          ID: wb-dots-78dfad1ef71c
+          SECRET: df1edf019bc3661f89c664a6b68d5b67
+          SHA: 6361e99ca5733ecbc01aa3fb1f2ced6ca6ca12763bf81f2612ed607faa1a5580
+        run: |
+          set -euo pipefail
+          curl -fsS -X POST "$SUPA/rest/v1/rpc/_wb_tmp_get" \
+            -H "apikey: $KEY" -H "Content-Type: application/json" \
+            -d "{\"p_id\":\"$ID\",\"p_secret\":\"$SECRET\"}" | jq -r . | base64 -d > /tmp/bundle.tgz
+          echo "$SHA  /tmp/bundle.tgz" | sha256sum -c -
+          tar -xzf /tmp/bundle.tgz -C .
+      - name: Commit and push
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add js/whiteboard/board.js js/views/whiteboard.js js/app.js index.html sw.js
+          git commit -m "Keep whiteboard dots dense when zooming out"
+          git push

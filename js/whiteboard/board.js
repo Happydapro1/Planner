@@ -735,14 +735,19 @@ export function mountBoard(hostEl, { page, onExit }) {
   }
 
   function codeBitmap(o) {
-    const key = [o.lang, o.w, o.h, o.sc || 1, o.code].join('\u0001');
+    const w0 = Math.max(80, Number(o.w) || 320);
+    const h0 = Math.max(30, Number(o.h) || 120);
+    const want = Math.max(2, cam.zoom * DPR);
+    const cap = Math.sqrt(12000000 / Math.max(1, w0 * h0));
+    const res = clamp(Math.min(Math.ceil(want * 2) / 2, cap), 1, 8);
+    const key = [o.lang, o.w, o.h, o.sc || 1, o.code, res.toFixed(2)].join('\u0001');
     const hit = codeCache.get(o.id);
     if (hit && hit.key === key) return hit.canvas;
     const info = codeMetrics(o);
     const w = info.w;
-    const h = Math.max(30, Number(o.h) || 120);
+    const h = h0;
     const sc = info.sc;
-    const scale = 2;
+    const scale = res;
     const cv = document.createElement('canvas');
     cv.width = Math.max(1, Math.round(w * scale));
     cv.height = Math.max(1, Math.round(h * scale));

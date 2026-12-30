@@ -369,8 +369,7 @@ function paintDashboard(root) {
     body = `<div class="wb-state card"><span class="wb-spinner" aria-hidden="true"></span><p>Loading your boards…</p></div>`;
   } else if (!pages.length) {
     body = `<div class="wb-empty card">${icon('board')}<h3>No boards yet</h3>
-      <p>Create a board to draw, write notes, add code blocks and PDF pages, or work on it together with other people.</p>
-      <button type="button" class="btn btn-primary" data-wb-new>${icon('plus')} New board</button></div>`;
+      <p>Use the New board button to draw, write notes, add code blocks and PDF pages, or work on it together with other people.</p></div>`;
   } else {
     body = `${mine.length ? `<div class="wb-section"><h3 class="wb-section-title">Your boards</h3><div class="wb-grid">${mine.map(card).join('')}</div></div>` : ''}
       ${shared.length ? `<div class="wb-section"><h3 class="wb-section-title">Shared with you</h3><div class="wb-grid">${shared.map(card).join('')}</div></div>` : ''}`;

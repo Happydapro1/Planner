@@ -1,7 +1,7 @@
 /* Cloud sync for signed-in users: planner data, conflicts, and daily cloud backups. */
 
-import * as store from './store.js?v=3';
-import { getSession, onAuthChange, authFetch } from './auth.js?v=10';
+import * as store from './store.js?v=4';
+import { getSession, onAuthChange, authFetch } from './auth.js?v=12';
 import { openModal, toast } from './ui.js';
 import { dateKey, addDays } from './util.js';
 
@@ -65,6 +65,17 @@ function stableStringify(value) {
   return JSON.stringify(value);
 }
 
+function cleanNoteMap(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const key of Object.keys(raw)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue;
+    const text = raw[key];
+    if (typeof text === 'string' && text) out[key] = text;
+  }
+  return out;
+}
+
 function normalizePayload(payload) {
   const d = payload && payload.data && typeof payload.data === 'object' ? payload.data : {};
   const settings = payload && payload.settings && typeof payload.settings === 'object' ? payload.settings : {};
@@ -72,7 +83,7 @@ function normalizePayload(payload) {
     data: {
       events: Array.isArray(d.events) ? d.events : [],
       tasks: Array.isArray(d.tasks) ? d.tasks : [],
-      notes: d.notes && typeof d.notes === 'object' && !Array.isArray(d.notes) ? d.notes : {},
+      notes: cleanNoteMap(d.notes),
       categories: Array.isArray(d.categories) ? d.categories : [],
       focusSessions: Array.isArray(d.focusSessions) ? d.focusSessions : [],
     },
@@ -111,8 +122,8 @@ function mergeById(remoteList, localList) {
 }
 
 function mergeNotes(remoteNotes, localNotes) {
-  const out = { ...cloneJson(remoteNotes || {}) };
-  for (const [key, value] of Object.entries(localNotes || {})) {
+  const out = { ...cleanNoteMap(remoteNotes) };
+  for (const [key, value] of Object.entries(cleanNoteMap(localNotes))) {
     const localText = String(value ?? '');
     if (!localText.trim()) {
       if (!(key in out)) out[key] = localText;

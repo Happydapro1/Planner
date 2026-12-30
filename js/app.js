@@ -1,21 +1,25 @@
 /* App shell: navigation, topbar, shortcuts and reminder engine. */
 
-import * as store from './store.js?v=3';
+import * as store from './store.js?v=4';
 import { ICON, icon, toast, beep } from './ui.js';
-import { renderWeek, refreshWeekNow } from './views/week.js?v=22';
-import { renderTasks } from './views/tasks.js?v=4';
-import { renderNotes } from './views/notes.js?v=13';
-import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=3';
-import { renderMusic, toggleMusicPlayback } from './views/music.js?v=8';
-import { renderStats } from './views/stats.js?v=3';
-import { renderSettings } from './views/settings.js?v=16';
-import { openPalette, openShortcuts } from './palette.js?v=10';
-import { openEventModal } from './event-modal.js?v=13';
-import { openTaskModal } from './task-modal.js?v=3';
-import { initAccount } from './account.js?v=15';
-import { initSync, syncNow } from './sync.js?v=10';
-import { initBackup } from './backup.js?v=2';
-import { getSession, onAuthChange } from './auth.js?v=10';
+import { renderWeek, refreshWeekNow } from './views/week.js?v=33';
+import { renderMonth } from './month-view.js?v=5';
+import { renderTasks } from './views/tasks.js?v=7';
+import { renderNotes } from './views/notes.js?v=15';
+import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=5';
+import { renderMusic, toggleMusicPlayback, syncMusicMini } from './views/music.js?v=10';
+import { renderStats } from './views/stats.js?v=6';
+import { renderSettings } from './views/settings.js?v=26';
+import { renderBooking } from './views/booking.js?v=11';
+import { initBookingCalendar } from './booking-calendar.js?v=3';
+import { renderWhiteboard, handleWhiteboardLink, leaveWhiteboard } from './views/whiteboard.js?v=7';
+import { openPalette, openShortcuts } from './palette.js?v=14';
+import { openEventModal } from './event-modal.js?v=14';
+import { openTaskModal } from './task-modal.js?v=4';
+import { initAccount } from './account.js?v=20';
+import { initSync, syncNow } from './sync.js?v=12';
+import { initBackup } from './backup.js?v=3';
+import { getSession, onAuthChange } from './auth.js?v=12';
 import {
   dateKey, parseKey, addDays, startOfWeek, weekDates, durationLabel, clamp,
   snapMinutes, greeting, DAY_SHORT, timeLabel, formatLongDate, esc,
@@ -26,7 +30,9 @@ const sidebar = document.getElementById('sidebar');
 const scrim = document.getElementById('sidebarScrim');
 
 const NAV = [
-  { id: 'week', match: ['week', 'day', 'agenda'], label: 'Planner', icon: 'calendar' },
+  { id: 'week', match: ['week', 'day', 'agenda', 'month'], label: 'Planner', icon: 'calendar' },
+  { id: 'booking', label: 'Bookings', icon: 'external' },
+  { id: 'whiteboard', label: 'Whiteboard', icon: 'board' },
   { id: 'tasks', label: 'Tasks', icon: 'tasks' },
   { id: 'notes', label: 'Notes', icon: 'note' },
   { id: 'focus', label: 'Focus', icon: 'timer' },
@@ -34,7 +40,7 @@ const NAV = [
   { id: 'stats', label: 'Insights', icon: 'chart' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
-const TAB_VIEWS = ['week', 'tasks', 'notes', 'focus', 'music', 'stats', 'settings'];
+const TAB_VIEWS = ['week', 'booking', 'tasks', 'notes', 'focus', 'music', 'stats', 'settings'];
 
 let lastView = null;
 
@@ -128,7 +134,21 @@ function renderSidebar(state) {
 
   sidebar.querySelectorAll('[data-nav]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      store.setUi({ view: btn.dataset.nav });
+      const nav = btn.dataset.nav;
+      if (nav === 'whiteboard') {
+        store.setUi({ view: nav, wbPage: '' });
+      } else if (nav === 'booking' && store.get().ui.bookSlug) {
+        store.setUi({ view: nav, bookSlug: '' });
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('book');
+          window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
+        } catch {
+          /* ignore */
+        }
+      } else {
+        store.setUi({ view: nav });
+      }
       closeSidebar();
     });
   });
@@ -162,20 +182,25 @@ function render() {
   updateTopbar(state);
   const view = state.ui.view;
   const planner = ['week', 'day', 'agenda'].includes(view);
-  viewRoot.classList.toggle('is-fill', planner);
+  viewRoot.classList.toggle('is-fill', planner || view === 'whiteboard');
+  if (lastView === 'whiteboard' && view !== 'whiteboard') leaveWhiteboard();
   try {
     if (planner) renderWeek(viewRoot, state);
+    else if (view === 'month') renderMonth(viewRoot, state);
     else if (view === 'tasks') renderTasks(viewRoot, state);
     else if (view === 'notes') renderNotes(viewRoot, state);
     else if (view === 'focus') renderFocus(viewRoot, state);
     else if (view === 'music') renderMusic(viewRoot, state);
     else if (view === 'stats') renderStats(viewRoot, state);
+    else if (view === 'booking') renderBooking(viewRoot, state);
+    else if (view === 'whiteboard') renderWhiteboard(viewRoot, state);
     else renderSettings(viewRoot, state);
   } catch (err) {
     console.error(err);
     viewRoot.innerHTML = `<div class="page"><div class="empty-state card">${icon('alert')}<p>Something went wrong rendering this view.</p><button class="btn" data-recover>Reload</button></div></div>`;
     viewRoot.querySelector('[data-recover]')?.addEventListener('click', () => window.location.reload());
   }
+  syncMusicMini();
   if (lastView !== view) {
     viewRoot.scrollTop = 0;
     lastView = view;
@@ -210,15 +235,21 @@ function jumpToday() {
   store.setUi({
     weekStart: dateKey(startOfWeek(new Date(), s.weekStart)),
     dayDate: dateKey(new Date()),
-    view: ['day', 'agenda'].includes(store.get().ui.view) ? store.get().ui.view : 'week',
+    monthDate: dateKey(new Date()),
+    view: ['day', 'agenda', 'month'].includes(store.get().ui.view) ? store.get().ui.view : 'week',
   });
 }
 
 function navigateWeek(dir) {
   const state = store.get();
-  if (!['week', 'day', 'agenda', 'stats'].includes(state.ui.view)) return;
+  if (!['week', 'day', 'agenda', 'stats', 'month'].includes(state.ui.view)) return;
   if (state.ui.view === 'day') {
     store.setUi({ dayDate: dateKey(addDays(parseKey(state.ui.dayDate) || new Date(), dir)) });
+    return;
+  }
+  if (state.ui.view === 'month') {
+    const anchor = parseKey(state.ui.monthDate) || new Date();
+    store.setUi({ monthDate: dateKey(new Date(anchor.getFullYear(), anchor.getMonth() + dir, 1)) });
     return;
   }
   const start = parseKey(state.ui.weekStart) || startOfWeek(new Date(), state.settings.weekStart);
@@ -290,6 +321,19 @@ function checkReminders() {
   }
 }
 
+/* ---------------------------------------------------------- zoom lock */
+
+/* Keep browser page zoom off. The whiteboard canvas has its own zoom. */
+window.addEventListener('wheel', (e) => {
+  if (e.ctrlKey || e.metaKey) e.preventDefault();
+}, { passive: false, capture: true });
+window.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  if (['+', '=', '-', '_', '0', ')'].includes(e.key)) e.preventDefault();
+}, true);
+window.addEventListener('gesturestart', (e) => e.preventDefault());
+window.addEventListener('gesturechange', (e) => e.preventDefault());
+
 /* ------------------------------------------------------- install prompt */
 
 window.addEventListener('beforeinstallprompt', (event) => {
@@ -322,6 +366,14 @@ document.getElementById('redoBtn').innerHTML = ICON.redo;
 document.addEventListener('keydown', (e) => {
   const meta = e.metaKey || e.ctrlKey;
   const typing = isTyping();
+
+  if (store.get().ui.view === 'whiteboard') {
+    if (meta && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      openPalette();
+    }
+    return;
+  }
 
   if (meta && e.key.toLowerCase() === 'k') {
     e.preventDefault();
@@ -359,9 +411,21 @@ document.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (!meta && !e.altKey && /^[1-7]$/.test(e.key)) {
+  if (!meta && !e.altKey && /^[1-8]$/.test(e.key)) {
     e.preventDefault();
-    store.setUi({ view: TAB_VIEWS[Number(e.key) - 1] });
+    const target = TAB_VIEWS[Number(e.key) - 1];
+    if (target === 'booking' && store.get().ui.bookSlug) {
+      store.setUi({ view: 'booking', bookSlug: '' });
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('book');
+        window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
+      } catch {
+        /* ignore URL errors */
+      }
+    } else {
+      store.setUi({ view: target });
+    }
     closeSidebar();
   } else if (e.key === '?') {
     e.preventDefault();
@@ -374,9 +438,9 @@ document.addEventListener('keydown', (e) => {
   } else if (e.key === 't' || e.key === 'T') {
     jumpToday();
   } else if (e.key === 'ArrowLeft') {
-    if (['week', 'day', 'agenda', 'stats'].includes(store.get().ui.view)) navigateWeek(-1);
+    if (['week', 'day', 'agenda', 'month', 'stats'].includes(store.get().ui.view)) navigateWeek(-1);
   } else if (e.key === 'ArrowRight') {
-    if (['week', 'day', 'agenda', 'stats'].includes(store.get().ui.view)) navigateWeek(1);
+    if (['week', 'day', 'agenda', 'month', 'stats'].includes(store.get().ui.view)) navigateWeek(1);
   }
 });
 
@@ -408,6 +472,19 @@ const startView = store.get().settings.startView;
 if (startView && startView !== 'last' && ['week', 'tasks', 'notes', 'focus', 'music', 'stats', 'settings'].includes(startView)) {
   store.setUi({ view: startView });
 }
+try {
+  const bookParam = new URLSearchParams(window.location.search).get('book');
+  if (bookParam) store.setUi({ view: 'booking', bookSlug: bookParam.trim().toLowerCase() });
+} catch {
+  /* ignore URL parse errors */
+}
+try {
+  const qp = new URLSearchParams(window.location.search);
+  const wbParam = qp.get('wb');
+  if (wbParam) handleWhiteboardLink(wbParam, qp.get('k') || '');
+} catch {
+  /* ignore URL parse errors */
+}
 
 initBackup();
 store.subscribe(render);
@@ -415,5 +492,6 @@ onAuthChange(() => render());
 render();
 initAccount();
 initSync();
+initBookingCalendar();
 setInterval(checkReminders, 30000);
 setTimeout(checkReminders, 3000);

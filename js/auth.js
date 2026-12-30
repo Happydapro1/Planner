@@ -1,8 +1,8 @@
 /* Supabase Auth over REST. No external library; all requests use JSON and the public key. */
 
 export const APP_URL = 'https://planner-omega-five.vercel.app/';
-const SUPABASE_URL = 'https://pmnhsancjmkmtdotdejt.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_5_KzQu__kXI8TmzsVoxXpw_5cXpUKaZ';
+export const SUPABASE_URL = 'https://pmnhsancjmkmtdotdejt.supabase.co';
+export const SUPABASE_KEY = 'sb_publishable_5_KzQu__kXI8TmzsVoxXpw_5cXpUKaZ';
 const SESSION_KEY = 'tempo.auth.session.v1';
 const PKCE_KEY = 'tempo.auth.pkce.v1';
 
@@ -14,6 +14,97 @@ let session = loadSession();
 let refreshPromise = null;
 let settingsPromise = null;
 let pendingLogin = null;
+
+/* A trusted device keeps a secret token. The server stores only its hash. */
+const DEVICE_KEY = 'tempo.device.v1';
+const TRUST_KEY = 'tempo.device.trust.v1';
+
+function randomDeviceId() {
+  try {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+  } catch {
+    /* fall back to random bytes below */
+  }
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function describeThisDevice() {
+  const ua = navigator.userAgent || '';
+  const os = /iPhone/i.test(ua) ? 'iPhone'
+    : /iPad/i.test(ua) ? 'iPad'
+      : /Android/i.test(ua) ? 'Android'
+        : /Mac/i.test(ua) ? 'Mac'
+          : /Windows/i.test(ua) ? 'Windows'
+            : /Linux/i.test(ua) ? 'Linux' : '';
+  const browser = /Edg\//i.test(ua) ? 'Edge'
+    : /OPR\//i.test(ua) ? 'Opera'
+      : /Firefox\//i.test(ua) ? 'Firefox'
+        : /Chrome\//i.test(ua) && !/Chromium/i.test(ua) ? 'Chrome'
+          : /Safari\//i.test(ua) ? 'Safari' : 'Browser';
+  return [browser, os].filter(Boolean).join(' on ') || 'This device';
+}
+
+function loadDeviceInfo() {
+  try {
+    const raw = localStorage.getItem(DEVICE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.device_id) {
+        return { device_id: String(parsed.device_id), label: String(parsed.label || '') || describeThisDevice() };
+      }
+    }
+  } catch {
+    /* ignore broken storage */
+  }
+  const info = { device_id: randomDeviceId(), label: describeThisDevice() };
+  try {
+    localStorage.setItem(DEVICE_KEY, JSON.stringify(info));
+  } catch {
+    /* storage may be blocked; the id stays in memory */
+  }
+  return info;
+}
+
+function loadDeviceTrust() {
+  try {
+    const raw = localStorage.getItem(TRUST_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.device_id && parsed.device_token) return parsed;
+    }
+  } catch {
+    /* ignore broken storage */
+  }
+  return null;
+}
+
+const deviceInfo = loadDeviceInfo();
+let deviceTrust = loadDeviceTrust();
+
+function saveDeviceTrust(next) {
+  deviceTrust = next;
+  try {
+    if (next) localStorage.setItem(TRUST_KEY, JSON.stringify(next));
+    else localStorage.removeItem(TRUST_KEY);
+  } catch {
+    /* storage may be blocked; trust stays in memory */
+  }
+}
+
+function clearDeviceTrust() {
+  saveDeviceTrust(null);
+}
+
+/** Info about this browser, used to name the device in the account device list. */
+export function getDeviceInfo() {
+  return { ...deviceInfo };
+}
+
+/** Forget trust on this browser, so the next login asks for a 2FA code again. */
+export function forgetTrustedDevice() {
+  clearDeviceTrust();
+}
 
 function loadSession() {
   try {
@@ -206,14 +297,16 @@ async function upsertProfile(active) {
     headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
     body: {
       id: active.user.id,
-      email: active.user.email,
       display_name: active.user.display_name,
+      avatar_url: active.user.avatar_url || '',
       updated_at: new Date().toISOString(),
     },
   });
 }
 
 export async function signUp({ email, password, displayName, termsAccepted, privacyAccepted }) {
+  if (!termsAccepted) throw new Error('You must agree to the Terms of Service.');
+  if (!privacyAccepted) throw new Error('You must agree to the Privacy Policy to create an account.');
   const json = await api('/auth/v1/signup', {
     method: 'POST',
     body: {
@@ -241,8 +334,14 @@ export async function signIn({ email, password }) {
   });
   const next = sessionFrom(json);
   if (!next) throw new Error('Could not start your session. Try again.');
-  const security = await accountFunction({ action: 'security-status' }, { token: next.access_token });
-  if (security && security.two_factor_enabled) {
+  const proof = deviceTrust && deviceTrust.device_id === deviceInfo.device_id ? deviceTrust.device_token : '';
+  const security = await accountFunction({
+    action: 'security-status',
+    device_id: deviceInfo.device_id,
+    device_token: proof || '',
+  }, { token: next.access_token });
+  if (security && !security.two_factor_enabled) clearDeviceTrust();
+  if (security && security.two_factor_enabled && !security.trusted_device) {
     pendingLogin = next;
     try {
       await accountFunction({ action: 'login-code-request' }, { token: next.access_token });
@@ -251,6 +350,10 @@ export async function signIn({ email, password }) {
       throw err;
     }
     return { requires2FA: true, email: next.user.email };
+  }
+  if (security && security.two_factor_enabled && security.trusted_device) {
+    // This device already passed two-factor login. Skip the email code.
+    saveDeviceTrust({ ...(deviceTrust || {}), device_id: deviceInfo.device_id, last_used_at: new Date().toISOString() });
   }
   saveSession(next);
   await upsertProfile(next).catch(() => {});
@@ -264,9 +367,23 @@ export async function verifyLoginCode(code) {
   if (!pending) throw new Error('Log in again to get a new code.');
   const clean = String(code ?? '').trim();
   if (!/^\d{6}$/.test(clean)) throw new Error('Enter the 6-digit code from your email.');
-  await accountFunction({ action: 'login-code-verify', code: clean }, { token: pending.access_token });
+  const result = await accountFunction({
+    action: 'login-code-verify',
+    code: clean,
+    device_id: deviceInfo.device_id,
+    device_label: deviceInfo.label,
+  }, { token: pending.access_token });
   if (pendingLogin !== pending) throw new Error('Log in again to get a new code.');
   pendingLogin = null;
+  const trusted = result && result.trusted_device;
+  if (trusted && trusted.device_token) {
+    saveDeviceTrust({
+      device_id: trusted.device_id || deviceInfo.device_id,
+      device_token: trusted.device_token,
+      device_label: trusted.device_label || deviceInfo.label,
+      created_at: trusted.created_at || new Date().toISOString(),
+    });
+  }
   saveSession(pending);
   await upsertProfile(pending).catch(() => {});
   emit('signin');
@@ -315,6 +432,38 @@ export async function updateDisplayName(value) {
       ...active.user,
       display_name: name,
       avatar_url: parsed.avatar_url || active.user.avatar_url,
+    },
+  };
+  saveSession(next);
+  await upsertProfile(next).catch(() => {});
+  emit('profile');
+  return next.user;
+}
+
+/** Save a profile picture (a small resized image data URL or an https image URL). */
+export async function updateAvatar(value) {
+  const avatar = String(value ?? '').trim();
+  if (avatar && avatar.length > 700000) throw new Error('That image is too large. Choose a smaller picture.');
+  if (avatar && !/^(https?:\/\/|data:image\/)/i.test(avatar)) throw new Error('Choose a valid image file.');
+  const active = await ensureFreshSession();
+  if (!active) throw new Error('Log in again to change your profile picture.');
+  let meta = {};
+  try {
+    const me = await api('/auth/v1/user', { token: active.access_token });
+    if (me && me.user_metadata && typeof me.user_metadata === 'object') meta = me.user_metadata;
+  } catch {
+    /* keep the update going with only the avatar */
+  }
+  await api('/auth/v1/user', {
+    method: 'PUT',
+    token: active.access_token,
+    body: { data: { ...meta, avatar_url: avatar } },
+  });
+  const next = {
+    ...active,
+    user: {
+      ...active.user,
+      avatar_url: avatar,
     },
   };
   saveSession(next);
@@ -426,6 +575,61 @@ async function accountFunction(payload, { token } = {}) {
   return data || {};
 }
 
+async function bookingCall(payload, token) {
+  let res;
+  try {
+    res = await fetch(`${SUPABASE_URL}/functions/v1/tempo-booking`, {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_KEY,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new Error('Could not reach the server. Check your connection and try again.');
+  }
+  const text = await res.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+  if (!res.ok) {
+    const raw = data?.error || data?.message || `Request failed (${res.status})`;
+    const err = new Error(String(raw));
+    err.status = res.status;
+    throw err;
+  }
+  return data || {};
+}
+
+/** Call the booking Edge Function. Set auth: true for host/client actions. */
+export async function bookingRequest(payload, { auth = false } = {}) {
+  let active = null;
+  if (auth) {
+    active = await ensureFreshSession();
+    if (!active) {
+      const err = new Error('Log in to continue.');
+      err.status = 401;
+      throw err;
+    }
+  }
+  try {
+    return await bookingCall(payload, active?.access_token);
+  } catch (err) {
+    if (auth && err.status === 401 && session && session.refresh_token) {
+      active = await refreshOnce();
+      return bookingCall(payload, active.access_token);
+    }
+    throw err;
+  }
+}
+
 async function accountAuthed(payload) {
   let active = await ensureFreshSession();
   if (!active) throw new Error('Log in again to continue.');
@@ -449,7 +653,21 @@ export async function getTwoFactorStatus() {
 /** Turn two-factor authentication on or off for the signed-in user. */
 export async function setTwoFactorEnabled(enabled) {
   const result = await accountAuthed({ action: 'two-factor-set', enabled: !!enabled });
+  // Changing the setting revokes every trusted device on the server.
+  clearDeviceTrust();
   return !!(result && result.two_factor_enabled);
+}
+
+/** List devices that passed two-factor login and skip the code on this account. */
+export async function listTrustedDevices() {
+  const result = await accountAuthed({ action: 'devices-list' });
+  return result && Array.isArray(result.devices) ? result.devices : [];
+}
+
+/** Remove one trusted device. It must pass two-factor login again next time. */
+export async function removeTrustedDevice(id) {
+  const result = await accountAuthed({ action: 'device-remove', id: String(id || '') });
+  return !!(result && result.ok);
 }
 
 const RESET_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -537,6 +755,16 @@ export async function signInWithGoogle() {
   }
   const target = new URL(APP_URL);
   if (!isCanonicalApp()) target.searchParams.set('auth_verifier', verifier);
+  try {
+    // Keep a whiteboard share link in the return address after Google sign-in.
+    const here = new URL(window.location.href);
+    const wb = here.searchParams.get('wb');
+    const wbKey = here.searchParams.get('k');
+    if (wb) target.searchParams.set('wb', wb);
+    if (wbKey) target.searchParams.set('k', wbKey);
+  } catch {
+    /* ignore URL errors */
+  }
   const redirectTo = target.toString();
   const url = `${SUPABASE_URL}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}&code_challenge=${encodeURIComponent(challenge)}&code_challenge_method=s256`;
   window.location.assign(url);

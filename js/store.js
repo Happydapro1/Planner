@@ -91,6 +91,7 @@ function baseUi() {
     view: 'week',
     weekStart: dateKey(startOfWeek(new Date(), 1)),
     dayDate: dateKey(new Date()),
+    monthDate: dateKey(new Date()),
     hiddenCats: [],
     noteDate: dateKey(new Date()),
     noteToday: '',
@@ -192,6 +193,18 @@ function sampleData() {
   return { events, tasks, notes, focusSessions };
 }
 
+function cleanNotes(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const key of Object.keys(raw)) {
+    // Notes are keyed by YYYY-MM-DD only; skip any other key (and __proto__).
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue;
+    const text = raw[key];
+    if (typeof text === 'string' && text) out[key] = text;
+  }
+  return out;
+}
+
 function normalizeEvents(list) {
   const today = dateKey(new Date());
   return (Array.isArray(list) ? list : []).map((item) => {
@@ -255,7 +268,7 @@ function load() {
       events: normalizeEvents(saved.events),
       tasks: Array.isArray(saved.tasks) ? saved.tasks : [],
       categories: Array.isArray(saved.categories) && saved.categories.length ? saved.categories : DEFAULT_CATEGORIES.map((c) => ({ ...c })),
-      notes: saved.notes && typeof saved.notes === 'object' ? saved.notes : {},
+      notes: cleanNotes(saved.notes),
       focusSessions: Array.isArray(saved.focusSessions) ? saved.focusSessions : [],
     };
   } catch {
@@ -329,6 +342,7 @@ export function mutate(fn, { history = true } = {}) {
 }
 
 export function setNote(date, text, { silent = false } = {}) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return;
   state.notes[date] = text;
   if (!String(text).trim()) delete state.notes[date];
   persist();
@@ -369,7 +383,7 @@ export function replaceAll(data) {
     events: normalizeEvents(data.events),
     tasks: Array.isArray(data.tasks) ? data.tasks : [],
     categories: Array.isArray(data.categories) && data.categories.length ? data.categories : DEFAULT_CATEGORIES.map((c) => ({ ...c })),
-    notes: data.notes && typeof data.notes === 'object' ? data.notes : {},
+    notes: cleanNotes(data.notes),
     focusSessions: Array.isArray(data.focusSessions) ? data.focusSessions : [],
   };
   historyStack.length = 0;

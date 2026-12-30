@@ -4,8 +4,8 @@ import {
   getSession, onAuthChange, initAuth, signUp, signIn, signOut, signInWithGoogle,
   redirectToApp, requestPasswordReset, confirmPasswordReset, passwordError,
   verifyLoginCode, resendLoginCode, cancelPendingLogin,
-} from './auth.js?v=10';
-import { getSyncInfoState, onSyncChange, syncNow, waitForInitialSync } from './sync.js?v=10';
+} from './auth.js?v=12';
+import { getSyncInfoState, onSyncChange, syncNow, waitForInitialSync } from './sync.js?v=12';
 import { openModal, toast, confirmDialog } from './ui.js';
 import { esc } from './util.js';
 
@@ -23,7 +23,7 @@ const POLICIES = {
   privacy: {
     title: 'Privacy Policy',
     body: `<p>Your planner data is saved in this browser. If you create an account, your email, display name and planner data are stored in Supabase so you can sync across devices. You can delete your account and cloud data from Settings > Danger zone.</p>
-      <p>Your password is handled by Supabase Auth. Tempo does not see or store your password in readable form. Password reset links are sent by email through EmailJS. Password change alerts are sent by Supabase. When two-factor authentication is on, our server makes a 6-digit login code and sends it with EmailJS. The code is not shown in your browser. You can turn two-factor authentication on or off in Settings.</p>
+      <p>Your password is handled by Supabase Auth. Tempo does not see or store your password in readable form. Password reset links are sent by email through EmailJS. Password change alerts are sent by Supabase. When two-factor authentication is on, our server makes a 6-digit login code and sends it with EmailJS. The code is not shown in your browser. After you pass two-factor login, this device is saved as a trusted device so you do not need a code again. You can remove it in Settings under My devices. Trusted devices are removed after suspicious activity, such as a password reset or too many wrong codes. You can turn two-factor authentication on or off in Settings.</p>
       <p>Tempo uses Google Analytics to count visits and see how pages are used. Google Analytics sets cookies and collects usage data. It does not collect your planner data, notes or tasks.</p>
       <p>Your data is only visible to your own account. We do not sell your data or use it for ads.</p>`,
   },
@@ -150,11 +150,11 @@ function authMarkup() {
           <input class="input" type="password" name="confirm" maxlength="128" placeholder="Type the password again" autocomplete="new-password" required>
         </label>
         <div class="auth-check">
-          <input type="checkbox" id="signup-terms" name="terms">
-          <span><label for="signup-terms">I agree to the Terms of Service.</label> <button type="button" class="link-btn" data-policy="terms">Read</button></span>
+          <input type="checkbox" id="signup-terms" name="terms" required aria-required="true">
+          <span><label for="signup-terms">I accept the Terms of Service.</label> <button type="button" class="link-btn" data-policy="terms">Read</button></span>
         </div>
         <div class="auth-check">
-          <input type="checkbox" id="signup-privacy" name="privacy">
+          <input type="checkbox" id="signup-privacy" name="privacy" required aria-required="true">
           <span><label for="signup-privacy">I have read the Privacy Policy and agree to store my planner data in the cloud for sync.</label> <button type="button" class="link-btn" data-policy="privacy">Read</button></span>
         </div>
         <p class="form-error" data-form-error hidden></p>
@@ -181,7 +181,7 @@ function showPolicy(panel, key) {
   panel.scrollIntoView({ block: 'nearest' });
 }
 
-function openForgotPasswordModal(prefillEmail = '') {
+export function openForgotPasswordModal(prefillEmail = '') {
   let email = cleanText(prefillEmail).toLowerCase();
   const modal = openModal({
     title: 'Reset your password',
@@ -334,7 +334,7 @@ function openRecoveryModal(reset) {
   });
 }
 
-function openLoginCodeModal(pending) {
+function openLoginCodeModal(pending, options = {}) {
   const email = cleanText(pending && pending.email).toLowerCase();
   const modal = openModal({
     title: 'Enter your login code',
@@ -401,7 +401,8 @@ function openLoginCodeModal(pending) {
       modal.close();
       toast(`Welcome back, ${session.user.display_name}`, { type: 'success' });
       await waitForInitialSync();
-      redirectToApp();
+      if (typeof options.onSuccess === 'function') await options.onSuccess(session);
+      else redirectToApp();
     } catch (err) {
       showFormError(form, { field: '', message: (err && err.message) || 'Code is not correct or has expired.' });
       setButtonBusy(btn, false);
@@ -431,7 +432,7 @@ function openLoginCodeModal(pending) {
   });
 }
 
-function openAuthModal(initialTab = 'login', prefillEmail = '', notice = '') {
+export function openAuthModal(initialTab = 'login', prefillEmail = '', notice = '', options = {}) {
   const modal = openModal({
     title: 'Welcome to Tempo',
     subtitle: notice || 'Log in or create an account to sync your planner across devices',
@@ -465,6 +466,16 @@ function openAuthModal(initialTab = 'login', prefillEmail = '', notice = '') {
   const signupForm = el.querySelector('#signup-form');
   const loginBtn = loginForm.querySelector('button[type="submit"]');
   const signupBtn = signupForm.querySelector('button[type="submit"]');
+  const termBox = signupForm.elements.terms;
+  const privacyBox = signupForm.elements.privacy;
+  const signupConsentOk = () => !!(termBox && termBox.checked && privacyBox && privacyBox.checked);
+  const syncSignupConsent = () => {
+    const blocked = !signupConsentOk();
+    if (signupBtn) signupBtn.disabled = blocked || !!signupBtn.dataset.label;
+  };
+  termBox?.addEventListener('change', syncSignupConsent);
+  privacyBox?.addEventListener('change', syncSignupConsent);
+  syncSignupConsent();
   if (prefillEmail) loginForm.elements.email.value = prefillEmail;
 
   el.querySelector('[data-forgot]')?.addEventListener('click', () => {
@@ -503,14 +514,15 @@ function openAuthModal(initialTab = 'login', prefillEmail = '', notice = '') {
       if (result && result.requires2FA) {
         setButtonBusy(loginBtn, false);
         modal.close();
-        openLoginCodeModal({ email: result.email });
+        openLoginCodeModal({ email: result.email }, options);
         return;
       }
       const session = result.session;
       modal.close();
       toast(`Welcome back, ${session.user.display_name}`, { type: 'success' });
       await waitForInitialSync();
-      redirectToApp();
+      if (typeof options.onSuccess === 'function') await options.onSuccess(session);
+      else redirectToApp();
     } catch (err) {
       showFormError(loginForm, { field: '', message: (err && err.message) || 'Could not log in. Try again.' });
       setButtonBusy(loginBtn, false);
@@ -532,6 +544,7 @@ function openAuthModal(initialTab = 'login', prefillEmail = '', notice = '') {
     });
     if (check.error) {
       showFormError(signupForm, check.error);
+      syncSignupConsent();
       return;
     }
     setButtonBusy(signupBtn, true, 'Creating account…');
@@ -545,6 +558,7 @@ function openAuthModal(initialTab = 'login', prefillEmail = '', notice = '') {
       });
       if (result.needsConfirmation) {
         setButtonBusy(signupBtn, false);
+        syncSignupConsent();
         if (successBox) {
           successBox.hidden = false;
           successBox.textContent = 'Account created. Check your email to confirm it, then log in.';
@@ -554,22 +568,26 @@ function openAuthModal(initialTab = 'login', prefillEmail = '', notice = '') {
       modal.close();
       toast(`Welcome, ${result.session.user.display_name}`, { type: 'success' });
       await waitForInitialSync();
-      redirectToApp();
+      if (typeof options.onSuccess === 'function') await options.onSuccess(result.session);
+      else redirectToApp();
     } catch (err) {
       showFormError(signupForm, { field: '', message: (err && err.message) || 'Could not create the account. Try again.' });
       setButtonBusy(signupBtn, false);
+      syncSignupConsent();
     }
   });
 
   el.querySelectorAll('[data-google]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const form = btn.closest('[data-pane]')?.querySelector('form');
+      const pane = btn.closest('[data-pane]');
+      const form = pane?.querySelector('form');
       showFormError(form, null);
       setButtonBusy(btn, true, 'Opening Google…');
       try {
         await signInWithGoogle();
       } catch (err) {
         setButtonBusy(btn, false);
+        syncSignupConsent();
         const message = (err && err.message) || 'Could not start Google sign-in.';
         if (form) showFormError(form, { field: '', message });
         else toast(message, { type: 'warn' });
@@ -616,7 +634,7 @@ function syncLongLabel(info) {
 function avatarMarkup(user, extraClass = '') {
   const cls = extraClass ? `account-avatar ${extraClass}` : 'account-avatar';
   const url = String((user && user.avatar_url) || '').trim();
-  if (/^https?:\/\//i.test(url)) {
+  if (/^(https?:\/\/|data:image\/)/i.test(url)) {
     return `<span class="${cls}"><img src="${esc(url)}" alt="" referrerpolicy="no-referrer" loading="lazy"></span>`;
   }
   return `<span class="${cls}">${USER_ICON}</span>`;

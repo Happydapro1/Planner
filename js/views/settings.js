@@ -1,16 +1,17 @@
 /* Preferences, categories, notifications and data tools. */
 
-import * as store from '../store.js?v=3';
+import * as store from '../store.js?v=4';
 import { icon, pageHead, toast, confirmDialog, beep, openModal } from '../ui.js';
-import { importIcsFile } from '../ics.js?v=3';
-import { getLocalBackups, restoreBackup } from '../backup.js?v=2';
+import { importIcsFile } from '../ics.js?v=5';
+import { getLocalBackups, restoreBackup } from '../backup.js?v=3';
 import {
-  getSession, updateDisplayName, normalizeDisplayName, displayNameError, signOut, deleteAccount,
-  getTwoFactorStatus, setTwoFactorEnabled,
-} from '../auth.js?v=10';
+  getSession, updateDisplayName, updateAvatar, normalizeDisplayName, displayNameError, signOut, deleteAccount,
+  getTwoFactorStatus, setTwoFactorEnabled, listTrustedDevices, removeTrustedDevice, getDeviceInfo, forgetTrustedDevice,
+} from '../auth.js?v=12';
+import { openForgotPasswordModal } from '../account.js?v=20';
 import {
   dateKey, parseKey, timeInputValue, parseTimeValue, downloadFile, readFileText,
-  esc, pad2, addDays, DAY_NAMES, formatLongDate,
+  esc, pad2, addDays, uid, DAY_NAMES, formatLongDate,
 } from '../util.js';
 
 const ACCENTS = ['indigo', 'violet', 'blue', 'teal', 'emerald', 'amber', 'rose'];
@@ -26,10 +27,127 @@ const REMINDER_OPTIONS = [
 
 let nameUnlocked = false;
 let twoFactor = { userId: undefined, enabled: false, loaded: false, busy: false, error: false };
+let devices = { userId: undefined, loaded: false, busy: false, error: false, items: [] };
+let devicesRequest = 0;
+let devicesFetching = false;
+let devicesRoot = null;
+let devicesPollTimer = null;
+let devicesPollUser = '';
+const DEVICES_POLL_MS = 3000;
+const GEO_CACHE_KEY = 'tempo.geo.v1';
+const geoCache = readGeoCache();
+const geoPending = new Set();
+const geoFailed = new Set();
+
+function readGeoCache() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(GEO_CACHE_KEY) || '{}');
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeGeoCache() {
+  try {
+    localStorage.setItem(GEO_CACHE_KEY, JSON.stringify(geoCache));
+  } catch {
+    /* ignore */
+  }
+}
+
+function geoLabel(ip) {
+  if (!ip) return '';
+  if (Object.prototype.hasOwnProperty.call(geoCache, ip)) return geoCache[ip] || 'Unknown';
+  if (geoFailed.has(ip)) return 'Unknown';
+  return 'Checking…';
+}
+
+async function lookupGeo(ip) {
+  try {
+    const res = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}?fields=success,country,city`);
+    if (!res.ok) return '';
+    const data = await res.json();
+    if (!data || !data.success) return '';
+    const city = String(data.city || '').trim();
+    const country = String(data.country || '').trim();
+    return [city, country].filter(Boolean).join(', ');
+  } catch {
+    return '';
+  }
+}
+
+function fillDeviceGeo(scope) {
+  const target = () => (scope && scope.isConnected ? scope : (devicesRoot && devicesRoot.isConnected ? devicesRoot : document));
+  target().querySelectorAll('[data-geo-ip]').forEach((node) => {
+    const ip = node.dataset.geoIp || '';
+    if (!ip) return;
+    if (Object.prototype.hasOwnProperty.call(geoCache, ip)) {
+      node.textContent = geoCache[ip] || 'Unknown';
+      return;
+    }
+    if (geoFailed.has(ip) || geoPending.has(ip)) return;
+    geoPending.add(ip);
+    lookupGeo(ip).then((label) => {
+      geoPending.delete(ip);
+      if (label) {
+        geoCache[ip] = label;
+        writeGeoCache();
+      } else {
+        geoFailed.add(ip);
+      }
+      target().querySelectorAll('[data-geo-ip]').forEach((el) => {
+        if (el.dataset.geoIp === ip) el.textContent = label || 'Unknown';
+      });
+    });
+  });
+}
+
+const USER_AVATAR_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0114 0"/></svg>`;
+
+function profileAvatarMarkup(url) {
+  const clean = String(url || '').trim();
+  if (/^(https?:\/\/|data:image\/)/i.test(clean)) {
+    return `<span class="account-avatar account-avatar-lg"><img src="${esc(clean)}" alt="" referrerpolicy="no-referrer"></span>`;
+  }
+  return `<span class="account-avatar account-avatar-lg">${USER_AVATAR_ICON}</span>`;
+}
+
+function fileToAvatarDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const size = 256;
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) throw new Error('Could not process that image.');
+          const min = Math.min(img.width, img.height);
+          const sx = (img.width - min) / 2;
+          const sy = (img.height - min) / 2;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, size, size);
+          ctx.drawImage(img, sx, sy, min, min, 0, 0, size, size);
+          resolve(canvas.toDataURL('image/jpeg', 0.84));
+        } catch (err) {
+          reject(err);
+        }
+      };
+      img.onerror = () => reject(new Error('Could not read that image.'));
+      img.src = String(reader.result || '');
+    };
+    reader.onerror = () => reject(new Error('Could not read that file.'));
+    reader.readAsDataURL(file);
+  });
+}
 
 function twoFactorHintText(on) {
   return on
-    ? 'On · Our server emails a 6-digit code when you log in with your password'
+    ? 'On · Email code on new devices. Trusted devices skip it'
     : 'Off · Email a 6-digit code when you log in with your password';
 }
 
@@ -47,6 +165,191 @@ function paintTwoFactor(root) {
       : (twoFactor.loaded ? twoFactorHintText(twoFactor.enabled) : 'Loading…');
   }
 }
+
+function deviceWhen(value) {
+  const date = new Date(value || '');
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+function deviceProfile(userAgent) {
+  const ua = String(userAgent || '');
+  const ipad = /iPad/i.test(ua) || (/Macintosh/i.test(ua) && /Mobile/i.test(ua));
+  const iphone = /iPhone|iPod/i.test(ua);
+  const android = /Android/i.test(ua);
+  const androidTablet = android && !/Mobile/i.test(ua);
+  let os = 'Unknown OS';
+  let match = ua.match(/OS (\d+(?:[._]\d+){0,2})/);
+  if (ipad || iphone) {
+    os = match ? `iOS ${match[1].replace(/_/g, '.')}` : 'iOS';
+  } else if (android) {
+    match = ua.match(/Android\s+([\d.]+)/i);
+    os = match ? `Android ${match[1]}` : 'Android';
+  } else if (/CrOS/i.test(ua)) {
+    os = 'ChromeOS';
+  } else if (/Windows NT/i.test(ua)) {
+    match = ua.match(/Windows NT ([\d.]+)/i);
+    const names = { '10.0': 'Windows 10 or 11', '6.3': 'Windows 8.1', '6.2': 'Windows 8', '6.1': 'Windows 7' };
+    os = (match && names[match[1]]) || 'Windows';
+  } else if (/Mac OS X|Macintosh/i.test(ua)) {
+    match = ua.match(/Mac OS X ([\d_]+)/i);
+    os = match ? `macOS ${match[1].replace(/_/g, '.')}` : 'macOS';
+  } else if (/Linux/i.test(ua)) {
+    os = 'Linux';
+  }
+  let type = 'Device';
+  if (iphone || (android && !androidTablet)) type = 'Phone';
+  else if (ipad || androidTablet) type = 'Tablet';
+  else if (/Macintosh|Mac OS X|CrOS/i.test(ua)) type = 'Laptop';
+  else if (/Windows|Linux/i.test(ua)) type = 'PC';
+  return { type, os };
+}
+
+function devicesMarkup() {
+  if (devices.items.length) {
+    const currentId = getDeviceInfo().device_id;
+    return devices.items.map((d) => {
+      const current = d.device_id === currentId;
+      const profile = deviceProfile(d.user_agent);
+      const ip = String(d.last_ip_address || d.ip_address || '').trim();
+      return `<div class="device-item">
+        <div class="device-main">
+          <div class="device-title">${icon('check')}<strong>${esc(d.label || 'Unknown device')}</strong>${current ? '<span class="device-current">This device</span>' : ''}</div>
+          <div class="device-facts">
+            <span><em>Type:</em><strong>${esc(profile.type)}</strong></span>
+            <span><em>OS:</em><strong>${esc(profile.os)}</strong></span>
+            <span><em>IP address:</em><strong>${esc(ip || 'Not recorded yet')}</strong></span>
+            ${ip ? `<span><em>Location:</em><strong data-geo-ip="${esc(ip)}">${esc(geoLabel(ip))}</strong></span>` : ''}
+          </div>
+          <span class="device-meta">Added ${esc(deviceWhen(d.created_at))} · Last used ${esc(deviceWhen(d.last_used_at))}</span>
+        </div>
+        <button type="button" class="btn btn-sm btn-ghost device-remove" data-remove-device="${esc(d.id)}" data-device-id="${esc(d.device_id || '')}" ${devices.busy ? 'disabled' : ''}>${icon('trash')} Remove</button>
+      </div>`;
+    }).join('');
+  }
+  if (!devices.loaded && !devices.error) {
+    return '<p class="device-list-note">Loading devices…</p>';
+  }
+  return `<p class="device-list-note">No trusted devices yet.${twoFactor.loaded && twoFactor.enabled ? ' A device appears here after it passes two-factor login.' : ''}</p>`;
+}
+
+function paintDevices(root) {
+  const scope = root && root.isConnected ? root : (devicesRoot && devicesRoot.isConnected ? devicesRoot : document);
+  const box = scope.querySelector('[data-device-list]');
+  if (!box) return;
+  box.innerHTML = devicesMarkup();
+  bindDeviceButtons(scope);
+  fillDeviceGeo(scope);
+}
+
+function bindDeviceButtons(scope) {
+  scope.querySelectorAll('[data-remove-device]').forEach((btn) => {
+    if (btn.dataset.bound) return;
+    btn.dataset.bound = '1';
+    btn.addEventListener('click', async () => {
+      if (devices.busy) return;
+      const id = btn.dataset.removeDevice;
+      const deviceId = btn.dataset.deviceId || '';
+      const isThis = deviceId === getDeviceInfo().device_id;
+      const ok = await confirmDialog({
+        title: 'Remove this device?',
+        message: isThis
+          ? 'This device must pass two-factor login again the next time you log in with your password.'
+          : 'That device must pass two-factor login again the next time it logs in with your password.',
+        confirmText: 'Remove device',
+        danger: true,
+      });
+      if (!ok) return;
+      devices.busy = true;
+      paintDevices(scope);
+      try {
+        await removeTrustedDevice(id);
+        if (isThis) forgetTrustedDevice();
+        devices.items = devices.items.filter((d) => d.id !== id);
+        toast(isThis ? 'Device removed. This device needs a 2FA code on next login.' : 'Device removed', { type: 'success', duration: 4500 });
+      } catch (err) {
+        toast((err && err.message) || 'Could not remove the device. Try again.', { type: 'warn' });
+      } finally {
+        devices.busy = false;
+        paintDevices(scope);
+      }
+    });
+  });
+}
+
+function devicesSignature(list) {
+  return JSON.stringify((Array.isArray(list) ? list : []).map((d) => [d.id, d.device_id, d.label, d.user_agent, d.ip_address, d.last_ip_address, d.created_at, d.last_used_at]));
+}
+
+function refreshDevices(uid) {
+  if (!uid || devices.userId !== uid) return;
+  const request = ++devicesRequest;
+  devicesFetching = true;
+  listTrustedDevices()
+    .then((items) => {
+      if (devices.userId !== uid || request !== devicesRequest) return;
+      const changed = !devices.loaded || devices.error || devicesSignature(items) !== devicesSignature(devices.items);
+      devices.items = items;
+      devices.loaded = true;
+      devices.error = false;
+      if (changed) paintDevices(devicesRoot);
+    })
+    .catch(() => {
+      if (devices.userId !== uid || request !== devicesRequest) return;
+      // A failed check never shows an error. Keep the last list, or show the plain empty note.
+      const changed = !devices.error;
+      devices.error = true;
+      if (changed && !devices.items.length) paintDevices(devicesRoot);
+    })
+    .finally(() => {
+      if (request === devicesRequest) devicesFetching = false;
+    });
+}
+
+function stopDevicesPoll() {
+  if (devicesPollTimer) clearInterval(devicesPollTimer);
+  devicesPollTimer = null;
+  devicesPollUser = '';
+}
+
+function startDevicesPoll(uid) {
+  if (!uid) {
+    stopDevicesPoll();
+    return;
+  }
+  if (devicesPollTimer && devicesPollUser === uid) return;
+  stopDevicesPoll();
+  devicesPollUser = uid;
+  devicesPollTimer = setInterval(() => {
+    if (document.hidden) return;
+    if (store.get().ui.view !== 'settings') {
+      stopDevicesPoll();
+      return;
+    }
+    const current = getSession();
+    if (!current || !current.user || String(current.user.id) !== String(uid)) {
+      stopDevicesPoll();
+      return;
+    }
+    if (devices.busy || devicesFetching || document.querySelector('.modal-backdrop')) return;
+    refreshDevices(uid);
+  }, DEVICES_POLL_MS);
+}
+
+function nudgeDevices() {
+  if (document.hidden || store.get().ui.view !== 'settings') return;
+  const current = getSession();
+  const uid = current && current.user ? String(current.user.id) : '';
+  if (!uid || uid !== devices.userId || devices.busy || devicesFetching) return;
+  if (document.querySelector('.modal-backdrop')) return;
+  refreshDevices(uid);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) nudgeDevices();
+});
+window.addEventListener('focus', nudgeDevices);
+window.addEventListener('pageshow', nudgeDevices);
 
 function icsEscape(value) {
   return String(value || '')
@@ -135,10 +438,14 @@ export function renderSettings(root, state) {
     return `<option value="${esc(b.date)}">${esc(label)}</option>`;
   }).join('');
   const accountName = session && session.user ? String(session.user.display_name || '') : '';
+  const avatarUrl = session && session.user ? String(session.user.avatar_url || '') : '';
   const nameLocked = !!session && !nameUnlocked;
   const securityUid = session && session.user ? String(session.user.id) : '';
   if (twoFactor.userId !== securityUid) {
     twoFactor = { userId: securityUid, enabled: false, loaded: false, busy: false, error: false };
+  }
+  if (devices.userId !== securityUid) {
+    devices = { userId: securityUid, loaded: false, busy: false, error: false, items: [] };
   }
   const html = `
     <section class="page page-settings">
@@ -164,6 +471,19 @@ export function renderSettings(root, state) {
                 <span class="form-row-note">${nameLocked ? 'Locked to your Tempo account name. Press Change to edit it.' : 'This updates your account name and your greeting.'}</span>`
               : `<input class="input" id="settings-name" data-setting="name" value="${esc(s.name)}" placeholder="Used in your greeting" maxlength="40">`}
           </div>
+          ${session
+            ? `<div class="setting-row setting-row-col">
+                <div class="setting-text"><strong>Profile picture</strong><small>Shown on your account and booking page</small></div>
+                <div class="profile-photo-row">
+                  ${profileAvatarMarkup(avatarUrl)}
+                  <div class="inline-actions">
+                    <input type="file" accept="image/png,image/jpeg,image/webp" hidden data-avatar-input>
+                    <button type="button" class="btn btn-sm" data-avatar-upload>${icon('upload')} ${avatarUrl ? 'Change photo' : 'Upload photo'}</button>
+                    ${avatarUrl ? `<button type="button" class="btn btn-sm btn-ghost" data-avatar-remove>Remove</button>` : ''}
+                  </div>
+                </div>
+              </div>`
+            : '<div class="setting-row"><div class="setting-text"><strong>Profile picture</strong><small>Sign in to upload a profile picture</small></div></div>'}
           <div class="setting-row">
             <div class="setting-text"><strong>Start tab</strong><small>Tab shown when you open Tempo</small></div>
             <select class="select select-sm" data-setting="startView">
@@ -251,7 +571,7 @@ export function renderSettings(root, state) {
             </select>
           </div>
           <div class="setting-row">
-            <div class="setting-text"><strong>Default estimate</strong><small>Minutes for new tasks</small></div>
+            <div class="setting-text"><strong>Default task length</strong><small>Used when a task is placed on the calendar</small></div>
             <select class="select select-sm" data-setting="defaultTaskMins" data-type="int">
               ${[15, 30, 45, 60, 90, 120]
                 .map((m) => `<option value="${m}" ${Number(s.defaultTaskMins) === m ? 'selected' : ''}>${m} min</option>`)
@@ -352,7 +672,7 @@ export function renderSettings(root, state) {
             <button type="button" class="btn btn-sm" data-export>${icon('download')} Export JSON</button>
             <button type="button" class="btn btn-sm" data-import>${icon('upload')} Import JSON</button>
             <button type="button" class="btn btn-sm" data-ics>${icon('calendar')} Export .ics</button>
-            <button type="button" class="btn btn-sm" data-import-ics>${icon('upload')} Import .ics</button>
+            <button type="button" class="btn btn-sm" data-import-ics>${icon('upload')} Import Google Calendar (.ics)</button>
             <button type="button" class="btn btn-sm" data-install>${icon('plus')} Install app</button>
             <button type="button" class="btn btn-sm" data-print-week>${icon('printer')} Print week</button>
             <input type="file" accept="application/json,.json" hidden data-import-input>
@@ -386,7 +706,15 @@ export function renderSettings(root, state) {
                     <span class="switch-knob"></span>
                   </button>
                 </div>
+                <div class="device-block">
+                  <div class="device-block-head">
+                    <strong>My devices</strong>
+                    <small>Devices that passed two-factor login do not ask for a code again. Remove one to ask for a code on its next login.</small>
+                  </div>
+                  <div class="device-list" data-device-list>${devicesMarkup()}</div>
+                </div>
                 <div class="data-actions">
+                  <button type="button" class="btn btn-sm btn-ghost" data-reset-password>${icon('reset')} Reset password</button>
                   <button type="button" class="btn btn-sm btn-ghost" data-account-logout>${icon('logout')} Log out</button>
                   <button type="button" class="btn btn-sm btn-danger-outline" data-delete-account>${icon('trash')} Delete account</button>
                 </div>
@@ -407,7 +735,7 @@ export function renderSettings(root, state) {
           <div class="card-head"><h2>${icon('command')} Keyboard shortcuts</h2></div>
           <div class="shortcut-grid">
             <div><kbd>⌘</kbd><kbd>K</kbd><span>Command palette</span></div>
-            <div><kbd>1</kbd>–<kbd>7</kbd><span>Switch tabs (1 Planner … 7 Settings)</span></div>
+            <div><kbd>1</kbd>–<kbd>8</kbd><span>Switch tabs (1 Planner, 2 Bookings … 8 Settings)</span></div>
             <div><kbd>N</kbd><span>New event</span></div>
             <div><kbd>⇧</kbd><kbd>N</kbd><span>New task</span></div>
             <div><kbd>T</kbd><span>Jump to today</span></div>
@@ -458,6 +786,45 @@ function mount(root) {
       el.addEventListener('blur', commit);
     } else {
       el.addEventListener('change', commit);
+    }
+  });
+
+  const avatarInput = root.querySelector('[data-avatar-input]');
+  const avatarUploadBtn = root.querySelector('[data-avatar-upload]');
+  avatarUploadBtn?.addEventListener('click', () => avatarInput?.click());
+  avatarInput?.addEventListener('change', async () => {
+    const file = avatarInput.files?.[0];
+    if (!file) return;
+    if (avatarUploadBtn) avatarUploadBtn.disabled = true;
+    const oldLabel = avatarUploadBtn ? avatarUploadBtn.innerHTML : '';
+    if (avatarUploadBtn) avatarUploadBtn.textContent = 'Uploading…';
+    try {
+      if (!file.type.startsWith('image/')) throw new Error('Choose an image file.');
+      if (file.size > 8 * 1024 * 1024) throw new Error('Image must be 8 MB or smaller.');
+      const dataUrl = await fileToAvatarDataUrl(file);
+      await updateAvatar(dataUrl);
+      toast('Profile picture updated', { type: 'success' });
+      renderSettings(root, store.get());
+    } catch (err) {
+      toast((err && err.message) || 'Could not update the profile picture.', { type: 'warn' });
+      if (avatarUploadBtn) {
+        avatarUploadBtn.disabled = false;
+        avatarUploadBtn.innerHTML = oldLabel;
+      }
+    } finally {
+      avatarInput.value = '';
+    }
+  });
+  root.querySelector('[data-avatar-remove]')?.addEventListener('click', async () => {
+    const removeBtn = root.querySelector('[data-avatar-remove]');
+    if (removeBtn) removeBtn.disabled = true;
+    try {
+      await updateAvatar('');
+      toast('Profile picture removed', { type: 'success' });
+      renderSettings(root, store.get());
+    } catch (err) {
+      if (removeBtn) removeBtn.disabled = false;
+      toast((err && err.message) || 'Could not remove the profile picture.', { type: 'warn' });
     }
   });
 
@@ -519,6 +886,7 @@ function mount(root) {
         twoFactor.error = false;
         twoFactor.busy = false;
         paintTwoFactor(root);
+        paintDevices(root);
       }).catch(() => {
         if (twoFactor.userId !== uid) return;
         twoFactor.error = true;
@@ -535,8 +903,19 @@ function mount(root) {
         const saved = await setTwoFactorEnabled(next);
         twoFactor.enabled = saved;
         paintTwoFactor(root);
+        devicesRequest += 1;
+        devicesFetching = false;
+        devices.loaded = false;
+        devices.error = false;
+        devices.busy = false;
+        devices.items = [];
+        paintDevices(root);
+        if (twoFactor.userId) {
+          refreshDevices(twoFactor.userId);
+          startDevicesPoll(twoFactor.userId);
+        }
         toast(saved
-          ? 'Two-factor authentication is on. You will get a 6-digit code by email when you log in with your password.'
+          ? 'Two-factor authentication is on. New devices get a 6-digit code by email.'
           : 'Two-factor authentication is off.', { type: 'success', duration: 5000 });
       } catch (err) {
         paintTwoFactor(root);
@@ -546,6 +925,16 @@ function mount(root) {
         paintTwoFactor(root);
       }
     });
+  }
+
+  devicesRoot = root;
+  bindDeviceButtons(root);
+  fillDeviceGeo(root);
+  if (twoFactor.userId) {
+    if (!devices.loaded || devices.error) refreshDevices(twoFactor.userId);
+    startDevicesPoll(twoFactor.userId);
+  } else {
+    stopDevicesPoll();
   }
 
   root.querySelectorAll('[data-toggle]').forEach((btn) => {
@@ -672,7 +1061,7 @@ function mount(root) {
     }
     store.mutate((st) => {
       st.categories.push({
-        id: `cat_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+        id: uid('cat'),
         name,
         color: colorSelect.value,
         target: 0,
@@ -803,6 +1192,12 @@ function mount(root) {
     toast('Planner reset', { type: 'success' });
   });
 
+  root.querySelector('[data-reset-password]')?.addEventListener('click', () => {
+    const session = getSession();
+    if (!session || !session.user) return;
+    openForgotPasswordModal(session.user.email || '');
+  });
+
   root.querySelector('[data-account-logout]')?.addEventListener('click', async () => {
     const ok = await confirmDialog({
       title: 'Log out?',
@@ -830,7 +1225,7 @@ function mount(root) {
           <p class="modal-text">This removes your Tempo account, synced planner data and cloud backups. Your planner on this device stays.</p>
           <form class="form" id="delete-account-form" novalidate>
             <label class="field">
-              <span class="field-label">Type Confirm to continue</span>
+              <span class="field-label">Type "Confirm" to continue</span>
               <input class="input" type="text" name="confirm" placeholder="Confirm" autocomplete="off" autocapitalize="words" spellcheck="false" data-delete-confirm>
             </label>
             <p class="form-error" data-form-error hidden></p>
@@ -859,7 +1254,7 @@ function mount(root) {
         if (!matches()) {
           if (errBox) {
             errBox.hidden = false;
-            errBox.textContent = 'Type Confirm to delete your account.';
+            errBox.textContent = 'Type "Confirm" to delete your account.';
           }
           input.focus();
           return;

@@ -123,9 +123,25 @@ async function sha256Hex(value) {
   return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+function cleanIp(value) {
+  let ip = String(value || '').trim();
+  if (ip.toLowerCase().startsWith('::ffff:')) ip = ip.slice(7);
+  return /^[0-9a-fA-F:.]{2,45}$/.test(ip) ? ip : '';
+}
+
+function clientIp(req) {
+  // Use the last X-Forwarded-For entry: proxies append the address they saw,
+  // so a fake address placed at the start of the header is ignored.
+  const forwarded = (req.headers.get('x-forwarded-for') || '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const raw = (forwarded[forwarded.length - 1] || req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || '').trim();
+  return cleanIp(raw);
+}
+
 async function clientIpHash(req) {
-  const forwarded = req.headers.get('x-forwarded-for') || '';
-  const ip = (forwarded.split(',')[0] || req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || '').trim();
+  const ip = clientIp(req);
   if (!ip) return '';
   return sha256Hex(`tempo-reset-ip:${ip.slice(0, 100)}`);
 }
@@ -353,7 +369,113 @@ async function confirmPasswordReset(body) {
     method: 'PATCH',
     body: { revoked_at: new Date().toISOString() },
   });
+  // A password reset is suspicious activity: trusted devices must pass 2FA again.
+  await revokeAllTrustedDevices(row.user_id, 'password_reset');
   return json({ ok: true });
+}
+
+/* ------------------------------------------------------- trusted devices */
+
+const DEVICE_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+
+function cleanDeviceId(value) {
+  const id = String(value || '').trim();
+  return /^[A-Za-z0-9_-]{8,80}$/.test(id) ? id : '';
+}
+
+function cleanDeviceLabel(value) {
+  const label = String(value || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  return label || 'Unknown device';
+}
+
+async function trustedDeviceHash(token) {
+  return sha256Hex(`tempo-trusted-device-v1:${token}`);
+}
+
+async function findTrustedDevice(userId, deviceId, deviceToken) {
+  const id = cleanDeviceId(deviceId);
+  const token = String(deviceToken || '');
+  if (!id || !DEVICE_TOKEN_RE.test(token)) return null;
+  const hash = await trustedDeviceHash(token);
+  const res = await sb(`/rest/v1/trusted_devices?select=id,device_id,label,token_hash,created_at&user_id=eq.${encodeURIComponent(userId)}&device_id=eq.${encodeURIComponent(id)}&revoked_at=is.null&limit=1`);
+  if (!res.ok) {
+    console.error('trusted device lookup failed', res.status, JSON.stringify(res.data));
+    return null;
+  }
+  const row = Array.isArray(res.data) ? res.data[0] : null;
+  if (!row || !safeEqualText(row.token_hash || '', hash)) return null;
+  return row;
+}
+
+async function touchTrustedDevice(req, row) {
+  const nowIso = new Date().toISOString();
+  const ipHash = await clientIpHash(req).catch(() => '');
+  const ip = clientIp(req);
+  await sb(`/rest/v1/trusted_devices?id=eq.${encodeURIComponent(row.id)}`, {
+    method: 'PATCH',
+    body: {
+      last_used_at: nowIso,
+      ...(ipHash ? { last_ip_hash: ipHash } : {}),
+      ...(ip ? { last_ip_address: ip } : {}),
+    },
+  });
+}
+
+async function trustDevice(req, userId, body) {
+  const deviceId = cleanDeviceId(body?.device_id);
+  if (!deviceId) return null;
+  const token = newResetToken();
+  const hash = await trustedDeviceHash(token);
+  const label = cleanDeviceLabel(body?.device_label);
+  const userAgent = cleanDeviceLabel(req.headers.get('user-agent') || '').slice(0, 220);
+  const nowIso = new Date().toISOString();
+  const ipHash = await clientIpHash(req).catch(() => '');
+  const ip = clientIp(req);
+  const existing = await sb(`/rest/v1/trusted_devices?select=id&user_id=eq.${encodeURIComponent(userId)}&device_id=eq.${encodeURIComponent(deviceId)}&limit=1`);
+  const row = existing.ok && Array.isArray(existing.data) ? existing.data[0] : null;
+  const fields = {
+    token_hash: hash,
+    label,
+    user_agent: userAgent,
+    ip_hash: ipHash || null,
+    ip_address: ip || null,
+    last_ip_hash: ipHash || null,
+    last_ip_address: ip || null,
+    created_at: nowIso,
+    last_used_at: nowIso,
+    revoked_at: null,
+    revoked_reason: null,
+  };
+  const saved = row
+    ? await sb(`/rest/v1/trusted_devices?id=eq.${encodeURIComponent(row.id)}`, { method: 'PATCH', prefer: 'return=representation', body: fields })
+    : await sb('/rest/v1/trusted_devices', { method: 'POST', prefer: 'return=representation', body: { user_id: userId, device_id: deviceId, ...fields } });
+  if (!saved.ok) {
+    console.error('trusted device save failed', saved.status, JSON.stringify(saved.data));
+    return null;
+  }
+  return { device_id: deviceId, device_token: token, device_label: label, created_at: nowIso };
+}
+
+async function revokeAllTrustedDevices(userId, reason) {
+  if (!userId) return;
+  try {
+    const res = await sb(`/rest/v1/trusted_devices?user_id=eq.${encodeURIComponent(userId)}&revoked_at=is.null`, {
+      method: 'PATCH',
+      body: { revoked_at: new Date().toISOString(), revoked_reason: reason },
+    });
+    if (!res.ok) console.error('trusted device revoke failed', res.status, JSON.stringify(res.data));
+  } catch (err) {
+    console.error('trusted device revoke failed', err?.message || err);
+  }
+}
+
+async function listTrustedDevices(userId) {
+  const res = await sb(`/rest/v1/trusted_devices?select=id,device_id,label,user_agent,ip_address,last_ip_address,created_at,last_used_at&user_id=eq.${encodeURIComponent(userId)}&revoked_at=is.null&order=last_used_at.desc&limit=50`);
+  if (!res.ok) {
+    console.error('trusted device list failed', res.status, JSON.stringify(res.data));
+    throw new Error('Could not load your devices. Try again.');
+  }
+  return Array.isArray(res.data) ? res.data : [];
 }
 
 /* --------------------------------------------------- two-factor login codes */
@@ -455,7 +577,7 @@ async function requestLoginCode(req) {
 
   const now = Date.now();
   const existing = await activeLoginChallenge(user.id);
-  if (existing) {
+  if (existing && existing.id) {
     const waitUntil = Date.parse(existing.resend_available_at || '');
     if (Number.isFinite(waitUntil) && waitUntil > now) {
       const wait = Math.max(1, Math.ceil((waitUntil - now) / 1000));
@@ -517,20 +639,33 @@ async function verifyLoginCode(req, body) {
   const attempts = Number(row.attempts) || 0;
   if (attempts >= OTP_MAX_ATTEMPTS) {
     await sb(`/rest/v1/login_challenges?id=eq.${encodeURIComponent(row.id)}`, { method: 'DELETE' });
+    await revokeAllTrustedDevices(user.id, 'failed_2fa_attempts');
     return fail('Too many tries. Log in again.', 400);
   }
 
+  // Count this try first, in one atomic step, so parallel guesses cannot skip the limit.
+  const counted = await sb('/rest/v1/rpc/tempo_consume_login_attempt', {
+    method: 'POST',
+    body: { p_id: row.id, p_max: OTP_MAX_ATTEMPTS },
+  });
+  if (!counted.ok) {
+    console.error('login attempt count failed', counted.status, JSON.stringify(counted.data));
+    return fail('Could not check the code. Try again.', 500);
+  }
+  if (counted.data === null || counted.data === undefined) {
+    await sb(`/rest/v1/login_challenges?id=eq.${encodeURIComponent(row.id)}`, { method: 'DELETE' });
+    await revokeAllTrustedDevices(user.id, 'failed_2fa_attempts');
+    return fail('Too many tries. Log in again.', 400);
+  }
+  const used = Number(Array.isArray(counted.data) ? counted.data[0] : counted.data);
+
   const submittedHash = await otpCodeHash(user.id, code);
   if (!safeEqualText(submittedHash, row.code_hash || '')) {
-    const nextAttempts = attempts + 1;
-    if (nextAttempts >= OTP_MAX_ATTEMPTS) {
+    if (Number.isFinite(used) && used >= OTP_MAX_ATTEMPTS) {
       await sb(`/rest/v1/login_challenges?id=eq.${encodeURIComponent(row.id)}`, { method: 'DELETE' });
+      await revokeAllTrustedDevices(user.id, 'failed_2fa_attempts');
       return fail('Too many tries. Log in again.', 400);
     }
-    await sb(`/rest/v1/login_challenges?id=eq.${encodeURIComponent(row.id)}`, {
-      method: 'PATCH',
-      body: { attempts: nextAttempts },
-    });
     return fail('Code is not correct or has expired.', 400);
   }
 
@@ -541,7 +676,8 @@ async function verifyLoginCode(req, body) {
   if (!claimed.ok || !Array.isArray(claimed.data) || claimed.data.length === 0) {
     return fail('Code has expired. Log in again.', 400);
   }
-  return json({ ok: true });
+  const trusted = await trustDevice(req, user.id, body);
+  return json({ ok: true, ...(trusted ? { trusted_device: trusted } : {}) });
 }
 
 async function resendLoginCode(req) {
@@ -609,14 +745,55 @@ Deno.serve(async (req) => {
     if (action === 'security-status') {
       const user = await requireUser(req);
       if (!user) return fail('Log in again to continue.', 401);
-      return json({ ok: true, two_factor_enabled: await getTwoFactor(user.id) });
+      const twoFactor = await getTwoFactor(user.id);
+      let trusted = false;
+      if (twoFactor) {
+        const row = await findTrustedDevice(user.id, body?.device_id, body?.device_token);
+        if (row) {
+          trusted = true;
+          await touchTrustedDevice(req, row);
+        }
+      }
+      return json({ ok: true, two_factor_enabled: twoFactor, trusted_device: trusted });
     }
     if (action === 'two-factor-set') {
       const user = await requireUser(req);
       if (!user) return fail('Log in again to continue.', 401);
       if (typeof body.enabled !== 'boolean') return fail('Could not update the two-factor setting.', 400);
+      const before = await getTwoFactor(user.id);
       const twoFactor = await setTwoFactor(user.id, body.enabled);
+      if (before !== twoFactor) await revokeAllTrustedDevices(user.id, 'two_factor_changed');
       return json({ ok: true, two_factor_enabled: twoFactor });
+    }
+    if (action === 'devices-list') {
+      const user = await requireUser(req);
+      if (!user) return fail('Log in again to continue.', 401);
+      const twoFactor = await getTwoFactor(user.id);
+      if (!twoFactor) return json({ ok: true, two_factor_enabled: false, devices: [] });
+      let devices = [];
+      try {
+        devices = await listTrustedDevices(user.id);
+      } catch {
+        devices = [];
+      }
+      return json({ ok: true, two_factor_enabled: true, devices });
+    }
+    if (action === 'device-remove') {
+      const user = await requireUser(req);
+      if (!user) return fail('Log in again to continue.', 401);
+      const id = String(body?.id || '').trim();
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return fail('Device not found.', 404);
+      const res = await sb(`/rest/v1/trusted_devices?id=eq.${encodeURIComponent(id)}&user_id=eq.${encodeURIComponent(user.id)}&revoked_at=is.null`, {
+        method: 'PATCH',
+        prefer: 'return=representation',
+        body: { revoked_at: new Date().toISOString(), revoked_reason: 'user_removed' },
+      });
+      if (!res.ok) {
+        console.error('device remove failed', res.status, JSON.stringify(res.data));
+        return fail('Could not remove the device. Try again.', 500);
+      }
+      if (!Array.isArray(res.data) || res.data.length === 0) return fail('Device not found.', 404);
+      return json({ ok: true });
     }
     if (action === 'login-code-request') {
       return await requestLoginCode(req);
@@ -646,6 +823,7 @@ Deno.serve(async (req) => {
       await deleteRows(`/rest/v1/login_challenges?user_id=eq.${id}`);
       await deleteRows(`/rest/v1/password_reset_codes?user_id=eq.${id}`);
       await deleteRows(`/rest/v1/password_reset_tokens?user_id=eq.${id}`);
+      await deleteRows(`/rest/v1/trusted_devices?user_id=eq.${id}`);
       await deleteRows(`/rest/v1/user_security?user_id=eq.${id}`);
       const deleted = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${id}`, {
         method: 'DELETE',

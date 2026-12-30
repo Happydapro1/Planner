@@ -1,6 +1,6 @@
 /* Create / edit a timetable block. */
 
-import * as store from './store.js?v=3';
+import * as store from './store.js?v=4';
 import { openModal, toast, confirmDialog, icon } from './ui.js';
 import {
   uid, dateKey, parseKey, timeLabel, timeInputValue, parseTimeValue, durationLabel,

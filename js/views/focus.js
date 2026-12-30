@@ -1,6 +1,6 @@
 /* Focus timer with session logging, task linking and streaks. */
 
-import * as store from '../store.js?v=3';
+import * as store from '../store.js?v=4';
 import { icon, pageHead, toast, beep } from '../ui.js';
 import { uid, dateKey, addDays, timeLabel, esc, durationLabel, pluralize } from '../util.js';
 
@@ -232,6 +232,9 @@ export function renderFocus(root, state) {
   const openTasks = state.tasks.filter((t) => !t.done);
   const presets = timer.mode === 'work' ? [15, 25, 50, 90] : [5, 10, 15, 30];
   const task = state.tasks.find((t) => t.id === timer.taskId);
+  const workMins = Math.max(1, Number(s.workMins) || 25);
+  const breakMins = Math.max(1, Number(s.breakMins) || 5);
+  const longBreakMins = Math.max(1, Number(s.longBreakMins) || 15);
 
   if (!timer.running) {
     const expected = durationFor(timer.mode, s);
@@ -310,6 +313,21 @@ export function renderFocus(root, state) {
               <strong>${streakOf(state)}d</strong>
               <span class="mini-stat-foot">focus or tasks</span>
             </div>
+          </div>
+
+          <div class="card focus-guide">
+            <div class="card-head">
+              <h2>${icon('timer')} The Pomodoro method</h2>
+              <span class="card-sub">5 simple steps</span>
+            </div>
+            <ol class="focus-guide-list">
+              <li>Choose one task and select it in “Working on”.</li>
+              <li>Start a ${workMins}-minute focus block. Work on that task only.</li>
+              <li>When the timer rings, take a ${breakMins}-minute break.</li>
+              <li>After four focus blocks, take a longer break of ${longBreakMins} minutes.</li>
+              <li>Repeat the cycle. Use the presets above or Settings to change the lengths.</li>
+            </ol>
+            <p class="focus-guide-foot">Finished focus blocks are saved to Today's sessions and build your streak.</p>
           </div>
 
           <div class="card sessions-card">

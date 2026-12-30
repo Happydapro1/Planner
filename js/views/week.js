@@ -1,11 +1,13 @@
 /* Week / day timetable grid and agenda view. */
 
-import * as store from '../store.js?v=3';
+import * as store from '../store.js?v=4';
 import { icon, pageHead, toast } from '../ui.js';
-import { openEventModal } from '../event-modal.js?v=13';
-import { getSession } from '../auth.js?v=9';
-import { openTaskModal } from '../task-modal.js?v=3';
-import { scheduleTask } from '../schedule.js?v=3';
+import { openEventModal } from '../event-modal.js?v=14';
+import { getSession } from '../auth.js?v=12';
+import { ensureHolidays, holidayLabel } from '../holidays.js?v=1';
+import { openTaskModal } from '../task-modal.js?v=4';
+import { scheduleTask } from '../schedule.js?v=4';
+import { bookingInstancesForDate } from '../booking-calendar.js?v=3';
 import {
   uid, dateKey, parseKey, addDays, startOfWeek, timeLabel, durationLabel, esc, formatRange,
   isToday, clamp, snapMinutes, greeting, formatLongDate, DAY_SHORT, DAY_NAMES,
@@ -15,6 +17,10 @@ import {
 const HOUR_H = 56;
 const instByKey = new Map();
 let savedScroll = null;
+let savedScrollLeft = null;
+let savedPageScroll = null;
+let pageScrollEl = null;
+let pageScrollHandler = null;
 let liveRoot = null;
 let lastContext = '';
 let dragState = null;
@@ -22,12 +28,40 @@ let dragTaskId = null;
 let suppressClickUntil = 0;
 
 const DEFAULT_TITLE = document.title;
+let holidaysTick = false;
+
+function onHolidaysUpdated() {
+  if (holidaysTick) return;
+  holidaysTick = true;
+  setTimeout(() => {
+    holidaysTick = false;
+    const view = store.get().ui.view;
+    if (view === 'week' || view === 'day' || view === 'agenda') store.setUi({});
+  }, 0);
+}
+
+function instancesOnDate(state, date) {
+  const own = store.instancesForDate(state, date);
+  const booked = bookingInstancesForDate(date);
+  if (!booked.length) return own;
+  return [...own, ...booked].sort((a, b) => a.start - b.start || a.end - b.end);
+}
+
+function instancesMap(state, dates) {
+  const map = {};
+  for (const d of dates) map[dateKey(d)] = instancesOnDate(state, d);
+  return map;
+}
 
 function printTitle(state) {
   const dates = store.displayedDates(state);
   const start = dates[0];
   const end = dates[dates.length - 1];
   if (state.ui.view === 'day') return `Tempo — ${formatLongDate(start)}`;
+  if (state.ui.view === 'month') {
+    const anchor = parseKey(state.ui.monthDate) || new Date();
+    return `Tempo — ${anchor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}`;
+  }
   if (state.ui.view === 'agenda') return `Tempo — Agenda · ${formatRange(start, end)}`;
   return `Tempo — Week of ${formatShortDate(start)}, ${start.getFullYear()}`;
 }
@@ -35,7 +69,7 @@ function printTitle(state) {
 /* Give the printer a sensible document title (browser headers/footers use it). */
 window.addEventListener('beforeprint', () => {
   const state = store.get();
-  if (['week', 'day', 'agenda'].includes(state.ui.view)) document.title = printTitle(state);
+  if (['week', 'day', 'agenda', 'month'].includes(state.ui.view)) document.title = printTitle(state);
 });
 window.addEventListener('afterprint', () => {
   document.title = DEFAULT_TITLE;
@@ -115,18 +149,26 @@ function eventMarkup(inst, settings) {
   const { top, height } = positions(inst.start, inst.end, settings);
   const width = 100 / inst.cols;
   const left = inst.col * width;
-  const color = store.catColor(inst.event.catId);
+  const isBooking = !!inst.event.bookingId;
+  const color = isBooking ? '#0ea5e9' : store.catColor(inst.event.catId);
   const minutes = inst.end - inst.start;
   const sizeClass = minutes <= 30 ? 'is-tiny' : minutes <= 45 ? 'is-short' : '';
   const category = store.categoryById(inst.event.catId);
-  const linked = inst.event.taskId ? `<span class="ev-task" title="Linked task">${icon('tasks')}</span>` : '';
-  const repeat = inst.event.repeat === 'weekly'
-    ? '<span class="ev-repeat" title="Repeats weekly">↻</span>'
-    : inst.event.repeat === 'daily'
-      ? '<span class="ev-repeat" title="Repeats daily">↻</span>'
+  const linked = !isBooking && inst.event.taskId ? `<span class="ev-task" title="Linked task">${icon('tasks')}</span>` : '';
+  const repeat = isBooking
+    ? ''
+    : inst.event.repeat === 'weekly'
+      ? '<span class="ev-repeat" title="Repeats weekly">↻</span>'
+      : inst.event.repeat === 'daily'
+        ? '<span class="ev-repeat" title="Repeats daily">↻</span>'
+        : '';
+  const meta = isBooking
+    ? `Booking · ${inst.event.bookingRole === 'host' ? 'you host' : 'you attend'} · ${durationLabel(minutes)}`
+    : category
+      ? `${esc(category.name)} · ${durationLabel(minutes)}`
       : '';
   return `
-    <div class="ev ${sizeClass}" data-inst="${esc(inst.key)}" data-eid="${esc(inst.id)}"
+    <div class="ev ${sizeClass} ${isBooking ? 'ev-booking' : ''}" data-inst="${esc(inst.key)}" data-eid="${esc(inst.id)}"
       style="top:${top};height:${height};left:calc(${left}% + 3px);width:calc(${width}% - 6px);--cat:${color}"
       role="button" tabindex="0" aria-label="${esc(inst.event.title)}, ${timeLabel(inst.start, settings.hour24)} to ${timeLabel(inst.end, settings.hour24)}">
       <div class="ev-bar"></div>
@@ -137,7 +179,7 @@ function eventMarkup(inst, settings) {
         </div>
         <div class="ev-title">${esc(inst.event.title)}</div>
         ${inst.event.location ? `<div class="ev-loc">${icon('mapPin')}<span>${esc(inst.event.location)}</span></div>` : ''}
-        ${category ? `<div class="ev-cat">${esc(category.name)} · ${durationLabel(minutes)}</div>` : ''}
+        ${meta ? `<div class="ev-cat">${meta}</div>` : ''}
       </div>
       <div class="ev-resize" data-resize aria-hidden="true"></div>
     </div>`;
@@ -165,7 +207,6 @@ function trayMarkup(state) {
                     <span class="tray-task-title">${esc(t.title)}</span>
                     <span class="tray-task-meta">
                       ${cat ? `<i class="dot" style="--cat:${store.catColor(cat.id)}"></i>${esc(cat.name)}` : 'No category'}
-                      · ${durationLabel(t.estMins || 60)}
                       ${t.due ? ` · due ${formatShortDate(parseKey(t.due))}` : ''}
                     </span>
                   </span>
@@ -184,7 +225,7 @@ function trayMarkup(state) {
 
 function agendaMarkup(state, dates) {
   const hour24 = state.settings.hour24;
-  const map = store.weekInstancesMap(state, dates);
+  const map = instancesMap(state, dates);
   const dueByDay = new Map();
   for (const t of state.tasks) {
     if (!t.due || t.done) continue;
@@ -210,13 +251,17 @@ function agendaMarkup(state, dates) {
               ? instances
                 .map((inst) => {
                   const cat = store.categoryById(inst.event.catId);
+                  const isBooking = !!inst.event.bookingId;
+                  const sub = isBooking
+                    ? `Booking · ${inst.event.bookingRole === 'host' ? 'you host' : 'you attend'}`
+                    : `${cat ? esc(cat.name) : 'No category'}${inst.event.location ? ` · ${esc(inst.event.location)}` : ''}`;
                   return `
-                    <button type="button" class="agenda-item" data-edit-inst="${inst.key}">
+                    <button type="button" class="agenda-item ${isBooking ? 'agenda-booking' : ''}" ${isBooking ? 'data-booking-open' : `data-edit-inst="${inst.key}"`}>
                       <span class="agenda-time">${timeLabel(inst.start, hour24)}<small>${timeLabel(inst.end, hour24)}</small></span>
-                      <span class="agenda-dot" style="--cat:${store.catColor(inst.event.catId)}"></span>
+                      <span class="agenda-dot" style="--cat:${isBooking ? '#0ea5e9' : store.catColor(inst.event.catId)}"></span>
                       <span class="agenda-body">
                         <span class="agenda-title">${esc(inst.event.title)}</span>
-                        <span class="agenda-sub">${cat ? esc(cat.name) : 'No category'}${inst.event.location ? ` · ${esc(inst.event.location)}` : ''}</span>
+                        <span class="agenda-sub">${sub}</span>
                       </span>
                     </button>`;
                 })
@@ -238,7 +283,8 @@ export function renderWeek(root, state) {
   const isDay = state.ui.view === 'day';
   const isAgenda = state.ui.view === 'agenda';
   const dates = store.displayedDates(state);
-  const map = store.weekInstancesMap(state, dates);
+  ensureHolidays(Array.from(new Set(dates.map((d) => d.getFullYear()))), onHolidaysUpdated);
+  const map = instancesMap(state, dates);
   const visible = (list) => list.filter((i) => !state.ui.hiddenCats.includes(i.event.catId));
   const totalMin = dates.reduce((sum, d) => sum + store.scheduledMinutes(visible(map[dateKey(d)])), 0);
   const totalBlocks = dates.reduce((sum, d) => sum + visible(map[dateKey(d)]).length, 0);
@@ -249,6 +295,11 @@ export function renderWeek(root, state) {
   if (context !== lastContext) {
     lastContext = context;
     savedScroll = null;
+    savedScrollLeft = null;
+    savedPageScroll = null;
+  } else if (window.matchMedia('(max-width: 700px)').matches) {
+    const scroller = root.classList.contains('view') ? root : root.closest('.view');
+    if (scroller) savedPageScroll = scroller.scrollTop;
   }
 
   const range = isDay ? formatLongDate(start) : formatRange(start, end);
@@ -264,9 +315,8 @@ export function renderWeek(root, state) {
   )} free`;
 
   const hours = (s.dayEnd - s.dayStart) / 60;
-  // Paper sizing follows the user's visible hours and slot size, scaled to fit one page.
-  const printHourH = Math.max(14, Math.min(72, Math.floor(560 / Math.max(0.5, hours))));
-  const printSlotH = printHourH / (60 / Number(s.slot || 30));
+  // Paper sizing: the grid fills the rest of one A4 sheet (see print CSS).
+  const gridTopPct = (m) => `${(((m - s.dayStart) / (s.dayEnd - s.dayStart)) * 100).toFixed(4)}%`;
   const hourMarks = [];
   for (let h = Math.ceil(s.dayStart / 60); h * 60 <= s.dayEnd; h += 1) hourMarks.push(h * 60);
   if (!hourMarks.length || hourMarks[0] > s.dayStart) hourMarks.unshift(s.dayStart);
@@ -275,18 +325,21 @@ export function renderWeek(root, state) {
   const slotStep = Math.max(1, Number(s.slot) || 30);
   const gridLines = [];
   for (let k = 1, m = s.dayStart + slotStep; m < s.dayEnd; k += 1, m += slotStep) {
-    gridLines.push(`<div class="grid-line ${m % 60 === 0 ? 'is-hour' : ''}" style="top:calc(var(--slot-h) * ${k})"></div>`);
+    gridLines.push(`<div class="grid-line ${m % 60 === 0 ? 'is-hour' : ''}" style="top:calc(var(--slot-h) * ${k});--top-pct:${gridTopPct(m)}"></div>`);
   }
 
   const dayHeads = dates
     .map((d) => {
       const key = dateKey(d);
       const dayBlocks = visible(map[key]).length;
+      const holiday = holidayLabel(key);
+      const holidayHtml = holiday ? '<span class="day-head-holiday" title="' + esc(holiday) + '">' + esc(holiday) + '</span>' : '';
       return `
         <button type="button" class="day-head ${isToday(d) ? 'is-today' : ''}" data-goto-day="${key}"
           title="Open ${DAY_NAMES[d.getDay()]} ${formatShortDate(d)}">
           <span class="day-head-name">${isDay ? DAY_NAMES[d.getDay()] : DAY_SHORT[d.getDay()]}</span>
           <span class="day-head-date">${d.getDate()}</span>
+          ${holidayHtml}
           <span class="day-head-meta">${dayBlocks ? `${dayBlocks} block${dayBlocks === 1 ? '' : 's'}` : 'open'}</span>
         </button>`;
     })
@@ -313,7 +366,7 @@ export function renderWeek(root, state) {
   const hasBlocks = totalBlocks > 0;
 
   const html = `
-    <section class="page page-week">
+    <section class="page page-week${isAgenda ? '' : ' page-timetable'}">
       <header class="print-head">
         <div class="print-brand">
           <span class="print-wordmark">Tempo</span>
@@ -343,8 +396,9 @@ export function renderWeek(root, state) {
         <div class="week-meta">
           <input class="input input-sm date-jump" type="date" value="${dateKey(start)}" data-jump aria-label="Jump to date">
           <div class="segmented segmented-sm">
-            <button type="button" data-mode="week" class="${state.ui.view === 'week' ? 'is-active' : ''}">Week</button>
             <button type="button" data-mode="day" class="${state.ui.view === 'day' ? 'is-active' : ''}">Day</button>
+            <button type="button" data-mode="week" class="${state.ui.view === 'week' ? 'is-active' : ''}">Week</button>
+            <button type="button" data-mode="month">Month</button>
             <button type="button" data-mode="agenda" class="${state.ui.view === 'agenda' ? 'is-active' : ''}">Agenda</button>
           </div>
           <button type="button" class="icon-btn ${state.ui.trayOpen ? 'is-on' : ''}" data-tray-toggle title="Toggle task tray">${icon('inbox')}</button>
@@ -374,12 +428,12 @@ export function renderWeek(root, state) {
               <div class="gutter-head"></div>
               <div class="day-heads">${dayHeads}</div>
             </div>
-            <div class="week-body" style="--hour-h:${HOUR_H}px;--hours:${hours};--slot-h:${HOUR_H / (60 / s.slot)}px;--print-hour-h:${printHourH}px;--print-slot-h:${printSlotH.toFixed(2)}px">
+            <div class="week-body" style="--hour-h:${HOUR_H}px;--hours:${hours};--slot-h:${HOUR_H / (60 / s.slot)}px">
               <div class="time-ruler">
                 ${hourMarks
                   .map(
                     (m) =>
-                      `<div class="hour-label${m === s.dayStart ? ' is-first' : ''}${m === s.dayEnd ? ' is-last' : ''}" style="--h:${(m - s.dayStart) / 60}">${timeLabel(m, hour24)}</div>`,
+                      `<div class="hour-label${m === s.dayStart ? ' is-first' : ''}${m === s.dayEnd ? ' is-last' : ''}" style="--h:${(m - s.dayStart) / 60};--top-pct:${gridTopPct(m)}">${timeLabel(m, hour24)}</div>`,
                   )
                   .join('')}
               </div>
@@ -469,6 +523,10 @@ function mount(root, state, dates) {
       const mode = btn.dataset.mode;
       const patch = { view: mode };
       if (mode === 'day' && !parseKey(state.ui.dayDate)) patch.dayDate = dateKey(new Date());
+      if (mode === 'month') {
+        const base = state.ui.view === 'day' ? parseKey(state.ui.dayDate) : parseKey(state.ui.weekStart);
+        patch.monthDate = dateKey(base || new Date());
+      }
       store.setUi(patch);
     });
   });
@@ -502,6 +560,9 @@ function mount(root, state, dates) {
       if (task) openTaskModal({ task });
     });
   });
+  root.querySelectorAll('[data-booking-open]').forEach((btn) => {
+    btn.addEventListener('click', () => store.setUi({ view: 'booking', bookSlug: '' }));
+  });
 
   // Task tray
   root.querySelectorAll('.tray-task').forEach((el) => {
@@ -533,29 +594,110 @@ function mount(root, state, dates) {
   if (!gridBody) return;
 
   const restore = savedScroll;
-  requestAnimationFrame(() => {
+  const restoreLeft = savedScrollLeft;
+  const pageScroll = root.classList.contains('view') ? root : root.closest('.view');
+  if (pageScroll && pageScroll !== pageScrollEl) {
+    if (pageScrollEl && pageScrollHandler) pageScrollEl.removeEventListener('scroll', pageScrollHandler);
+    pageScrollEl = pageScroll;
+    pageScrollHandler = () => {
+      if (window.matchMedia('(max-width: 700px)').matches) savedPageScroll = pageScroll.scrollTop;
+    };
+    pageScroll.addEventListener('scroll', pageScrollHandler, { passive: true });
+  }
+  const applyScroll = (useRestore) => {
     if (!scrollEl) return;
-    if (restore == null) {
+    const daysCount = dates.length;
+    const todayIndex = dates.findIndex((d) => isToday(d));
+    const gutterW = root.querySelector('.gutter-head')?.getBoundingClientRect().width || 0;
+    const visibleW = Math.max(0, scrollEl.clientWidth - gutterW);
+    const narrow = window.matchMedia('(max-width: 700px)').matches;
+    // On phones the week fits three full days across and scrolls sideways.
+    let colW = 0;
+    const headEl = scrollEl.querySelector('.day-heads');
+    const gridEl = scrollEl.querySelector('.grid-body');
+    if (narrow && daysCount >= 3 && scrollEl.scrollWidth > scrollEl.clientWidth && visibleW < daysCount * 84) {
+      colW = Math.max(80, Math.floor(visibleW / 3));
+      const totalW = colW * daysCount;
+      if (headEl) headEl.style.minWidth = `${totalW}px`;
+      if (gridEl) gridEl.style.minWidth = `${totalW}px`;
+    } else {
+      if (headEl) headEl.style.minWidth = '';
+      if (gridEl) gridEl.style.minWidth = '';
+    }
+    if (!useRestore) {
       const now = new Date();
       const nowMin = now.getHours() * 60 + now.getMinutes();
-      const todayVisible = dates.some((d) => isToday(d));
+      const todayVisible = daysCount > 0 && todayIndex >= 0;
       const anchor = s.scrollToNow && todayVisible && nowMin >= s.dayStart && nowMin <= s.dayEnd
         ? Math.max(s.dayStart, nowMin - 60)
         : Math.max(s.dayStart, 8 * 60);
       const target = ((anchor - s.dayStart) / 60) * HOUR_H - 18;
-      scrollEl.scrollTop = Math.max(0, target);
+      if (narrow && pageScroll && gridEl) {
+        // Phones scroll the page so the whole planner is reachable.
+        scrollEl.scrollTop = 0;
+        const offset = gridEl.getBoundingClientRect().top - pageScroll.getBoundingClientRect().top + pageScroll.scrollTop;
+        const targetPage = Math.max(0, offset + Math.max(0, target));
+        pageScroll.scrollTop = targetPage;
+        setTimeout(() => {
+          if (scrollEl.isConnected && window.matchMedia('(max-width: 700px)').matches) pageScroll.scrollTop = targetPage;
+        }, 0);
+      } else {
+        scrollEl.scrollTop = Math.max(0, target);
+      }
+      // Start on today: centred for three-day phone view, otherwise nearest edge.
+      if (colW) {
+        const show = Math.min(3, daysCount);
+        const startCol = todayIndex >= 0 ? Math.min(Math.max(0, todayIndex - 1), daysCount - show) : 0;
+        scrollEl.scrollLeft = startCol * colW;
+      } else {
+        scrollEl.scrollLeft = 0;
+      }
     } else {
-      scrollEl.scrollTop = restore;
+      scrollEl.scrollTop = narrow ? 0 : restore;
+      scrollEl.scrollLeft = restoreLeft || 0;
+      if (narrow && pageScroll && savedPageScroll != null) {
+        pageScroll.scrollTop = savedPageScroll;
+      }
     }
-    savedScroll = scrollEl.scrollTop;
-  });
+    if (narrow) {
+      savedScroll = 0;
+      savedPageScroll = pageScroll ? pageScroll.scrollTop : 0;
+    } else {
+      savedScroll = scrollEl.scrollTop;
+    }
+    savedScrollLeft = scrollEl.scrollLeft;
+  };
+  applyScroll(restore != null);
+  // Re-fit the phone columns when the viewport width changes (for example rotation).
+  let resizeTimer = null;
+  let lastWidth = window.innerWidth;
+  const onResize = () => {
+    if (window.innerWidth === lastWidth) return;
+    lastWidth = window.innerWidth;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (!scrollEl?.isConnected) {
+        window.removeEventListener('resize', onResize);
+        return;
+      }
+      applyScroll(false);
+    }, 180);
+  };
+  window.addEventListener('resize', onResize);
   scrollEl?.addEventListener('scroll', () => {
-    if (scrollEl) savedScroll = scrollEl.scrollTop;
+    if (!scrollEl) return;
+    savedScrollLeft = scrollEl.scrollLeft;
+    if (!window.matchMedia('(max-width: 700px)').matches) savedScroll = scrollEl.scrollTop;
   }, { passive: true });
 
   // Click empty slot → new event
   gridBody.addEventListener('click', (e) => {
     if (Date.now() < suppressClickUntil) return;
+    if (e.target.closest('.ev-booking')) {
+      e.preventDefault();
+      store.setUi({ view: 'booking', bookSlug: '' });
+      return;
+    }
     if (e.target.closest('.ev') || e.target.closest('.now-line')) return;
     const col = e.target.closest('.day-col');
     if (!col) return;
@@ -578,7 +720,7 @@ function mount(root, state, dates) {
     const evEl = e.target.closest('.ev');
     if (!evEl) return;
     const inst = instByKey.get(evEl.dataset.inst);
-    if (!inst) return;
+    if (!inst || inst.event.bookingId) return;
     const rect = evEl.getBoundingClientRect();
     const resize = !!e.target.closest('[data-resize]');
     const grab = rect.height
@@ -629,7 +771,7 @@ function mount(root, state, dates) {
     const date = parseKey(col.dataset.date);
     store.mutate((st) => {
       st.events.push({
-        id: `ev_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+        id: uid('ev'),
         title: task.title,
         catId: task.catId,
         repeat: 'once',

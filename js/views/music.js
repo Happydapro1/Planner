@@ -1,7 +1,8 @@
 /* Music tab: search lofi and study playlists, import MP3s, keep a library, and play songs. */
 
 import { icon, pageHead, toast, promptDialog } from '../ui.js';
-import { esc } from '../util.js';
+import { esc, uid } from '../util.js';
+import * as store from '../store.js?v=4';
 
 const API = 'https://api.audius.co/v1';
 const APP = 'TempoPlanner';
@@ -140,6 +141,7 @@ async function idbDelete(id) {
 
 let audio = null;
 let rootRef = null;
+let miniEl = null;
 const sleep = { endsAt: 0, interval: null };
 let mediaKey = '';
 let mediaHandlersSet = false;
@@ -331,7 +333,7 @@ async function importFiles(fileList) {
       continue;
     }
     try {
-      const id = `file_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+      const id = uid('file');
       const blob = file.slice(0, file.size, 'audio/mpeg');
       const probeUrl = URL.createObjectURL(blob);
       const duration = await probeDuration(probeUrl);
@@ -456,6 +458,7 @@ function stopPlayback() {
     audio.load();
   }
   document.body.classList.remove('is-music-playing');
+  paintMini(null, false);
 }
 
 function ensureAudio() {
@@ -1085,11 +1088,13 @@ function paintPanel() {
 }
 
 function paintPlayer() {
-  const root = rootRef;
-  if (!root || !root.isConnected) return;
   const track = queue.index >= 0 ? queue.tracks[queue.index] : null;
   const playing = !!(track && audio && !audio.paused && !audio.ended);
   document.body.classList.toggle('is-music-playing', playing);
+  syncMediaSession(track, playing);
+  paintMini(track, playing);
+  const root = rootRef;
+  if (!root || !root.isConnected) return;
   const bar = root.querySelector('[data-player]');
   if (!bar) return;
   const titleEl = bar.querySelector('[data-mp-title]');
@@ -1102,7 +1107,6 @@ function paintPlayer() {
     artEl.classList.toggle('has-art', !!(track && track.artwork));
   }
   bar.classList.toggle('is-live', !!track);
-  syncMediaSession(track, playing);
   updateSleepLabel();
   paintRecent();
   const playBtn = bar.querySelector('[data-mp-play]');
@@ -1179,6 +1183,10 @@ function paintTracks() {
 }
 
 function paintProgress() {
+  const a = audio;
+  const dur = a && isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
+  const cur = a ? Math.min(a.currentTime || 0, dur || 0) : 0;
+  paintMiniProgress(cur, dur);
   const root = rootRef;
   if (!root || !root.isConnected) return;
   const bar = root.querySelector('[data-player]');
@@ -1186,9 +1194,6 @@ function paintProgress() {
   const seek = bar.querySelector('[data-mp-seek]');
   const curEl = bar.querySelector('[data-mp-cur]');
   const durEl = bar.querySelector('[data-mp-dur]');
-  const a = audio;
-  const dur = a && isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
-  const cur = a ? Math.min(a.currentTime || 0, dur || 0) : 0;
   if (curEl) curEl.textContent = fmtTime(a ? a.currentTime || 0 : 0);
   if (durEl) durEl.textContent = dur ? fmtTime(dur) : '0:00';
   if (seek) {
@@ -1197,6 +1202,88 @@ function paintProgress() {
     const pct = dur ? Math.min(100, (cur / dur) * 100) : 0;
     seek.style.setProperty('--seek', `${pct}%`);
   }
+}
+
+/* ----------------------------------------------------------- mini player */
+
+function onMiniClick(e) {
+  if (e.target.closest('[data-mini-play]')) togglePlay();
+  else if (e.target.closest('[data-mini-prev]')) prevTrack();
+  else if (e.target.closest('[data-mini-next]')) nextTrack();
+  else if (e.target.closest('[data-mini-open]')) store.setUi({ view: 'music' });
+}
+
+function ensureMiniPlayer() {
+  if (miniEl && miniEl.isConnected) return miniEl;
+  miniEl = document.createElement('div');
+  miniEl.className = 'mini-music';
+  miniEl.setAttribute('data-mini-player', '');
+  miniEl.hidden = true;
+  miniEl.innerHTML = `
+    <div class="mini-progress" aria-hidden="true"><span data-mini-fill></span></div>
+    <button type="button" class="mini-now" data-mini-open title="Open Music" aria-label="Open Music tab">
+      <span class="mini-art" data-mini-art>${icon('music')}</span>
+      <span class="mini-meta">
+        <span class="mini-title" data-mini-title>Nothing playing</span>
+        <span class="mini-artist" data-mini-artist></span>
+      </span>
+    </button>
+    <div class="mini-controls">
+      <button type="button" class="icon-btn mini-btn" data-mini-prev title="Previous song" aria-label="Previous song">${icon('skipBack')}</button>
+      <button type="button" class="mini-play" data-mini-play title="Play" aria-label="Play">${icon('play')}</button>
+      <button type="button" class="icon-btn mini-btn" data-mini-next title="Next song" aria-label="Next song">${icon('skipForward')}</button>
+    </div>`;
+  miniEl.addEventListener('click', onMiniClick);
+  document.body.appendChild(miniEl);
+  return miniEl;
+}
+
+function paintMiniProgress(cur, dur) {
+  if (!miniEl) return;
+  const fill = miniEl.querySelector('[data-mini-fill]');
+  if (fill) fill.style.width = dur ? `${Math.min(100, (cur / dur) * 100)}%` : '0%';
+}
+
+function paintMini(track, playing) {
+  if (typeof document === 'undefined' || !document.body) return;
+  const root = rootRef;
+  const musicOpen = !!(root && root.isConnected && root.querySelector('[data-player]'));
+  if (!track || musicOpen) {
+    if (miniEl) miniEl.hidden = true;
+    document.body.classList.remove('has-mini-music');
+    return;
+  }
+  const el = ensureMiniPlayer();
+  el.hidden = false;
+  document.body.classList.add('has-mini-music');
+  const titleEl = el.querySelector('[data-mini-title]');
+  const artistEl = el.querySelector('[data-mini-artist]');
+  const artEl = el.querySelector('[data-mini-art]');
+  if (titleEl) titleEl.textContent = track.title;
+  if (artistEl) artistEl.textContent = `${track.artist}${queue.name ? ` · ${queue.name}` : ''}`;
+  if (artEl) {
+    artEl.style.backgroundImage = track.artwork ? `url("${track.artwork.replace(/"/g, '%22')}")` : '';
+    artEl.classList.toggle('has-art', !!track.artwork);
+  }
+  const playBtn = el.querySelector('[data-mini-play]');
+  if (playBtn) {
+    playBtn.innerHTML = playing ? icon('pause') : icon('play');
+    playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+    playBtn.title = playing ? 'Pause' : 'Play';
+  }
+  const prevBtn = el.querySelector('[data-mini-prev]');
+  const nextBtn = el.querySelector('[data-mini-next]');
+  if (prevBtn) prevBtn.disabled = !queue.tracks.length;
+  if (nextBtn) nextBtn.disabled = queue.tracks.length < 2;
+  const a = audio;
+  const dur = a && isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
+  paintMiniProgress(a ? Math.min(a.currentTime || 0, dur || 0) : 0, dur);
+}
+
+export function syncMusicMini() {
+  const track = queue.index >= 0 ? queue.tracks[queue.index] : null;
+  const playing = !!(track && audio && !audio.paused && !audio.ended);
+  paintMini(track, playing);
 }
 
 /* ----------------------------------------------------------------- view */

@@ -1,12 +1,12 @@
 /* ⌘K command palette: jump anywhere, create things, search everything. */
 
-import * as store from './store.js?v=3';
+import * as store from './store.js?v=4';
 import { ICON, icon, openModal, toast } from './ui.js';
-import { openEventModal } from './event-modal.js?v=13';
-import { openTaskModal } from './task-modal.js?v=3';
-import { scheduleTask } from './schedule.js?v=3';
-import { importIcsFile } from './ics.js?v=3';
-import { openMp3Picker } from './views/music.js?v=8';
+import { openEventModal } from './event-modal.js?v=14';
+import { openTaskModal } from './task-modal.js?v=4';
+import { scheduleTask } from './schedule.js?v=4';
+import { importIcsFile } from './ics.js?v=5';
+import { openMp3Picker } from './views/music.js?v=10';
 import {
   dateKey, parseKey, addDays, startOfWeek, timeLabel, esc, clamp, snapMinutes,
   formatShortDate, formatLongDate, downloadFile, DAY_SHORT,
@@ -38,11 +38,13 @@ function commands() {
     { id: 'new-event', icon: 'plus', label: 'New event', hint: 'Add a timetable block', keys: 'N', run: newEventNow },
     { id: 'new-task', icon: 'tasks', label: 'New task', hint: 'Capture something to do', keys: '⇧N', run: () => openTaskModal({}) },
     { id: 'planner', icon: 'calendar', label: 'Go to planner', hint: 'Week view', run: () => store.setUi({ view: 'week' }) },
+    { id: 'booking', icon: 'external', label: 'Open bookings', hint: 'Share your booking link and see bookings', run: () => store.setUi({ view: 'booking', bookSlug: '' }) },
     { id: 'tasks', icon: 'tasks', label: 'Go to tasks', hint: 'Task inbox', run: () => store.setUi({ view: 'tasks' }) },
     { id: 'notes', icon: 'note', label: 'Go to notes', hint: 'Daily journal', run: () => store.setUi({ view: 'notes' }) },
     { id: 'focus', icon: 'timer', label: 'Go to focus', hint: 'Start a deep work block', run: () => store.setUi({ view: 'focus' }) },
     { id: 'music', icon: 'music', label: 'Go to music', hint: 'Lofi and study playlists', run: () => store.setUi({ view: 'music' }) },
     { id: 'stats', icon: 'chart', label: 'Go to insights', hint: 'Your week in numbers', run: () => store.setUi({ view: 'stats' }) },
+    { id: 'settings', icon: 'settings', label: 'Go to settings', hint: 'Preferences and data tools', run: () => store.setUi({ view: 'settings' }) },
     { id: 'today', icon: 'target', label: 'Jump to today', hint: 'Reset the planner to this week', run: () => {
       const s = store.get();
       store.setUi({
@@ -84,7 +86,7 @@ function commands() {
       downloadFile(`tempo-backup-${dateKey(new Date())}.json`, store.exportPayload(), 'application/json');
       toast('Backup downloaded', { type: 'success' });
     } },
-    { id: 'import-ics', icon: 'upload', label: 'Import calendar (.ics)', hint: 'Bring a timetable file into Tempo', run: () => importIcsFile() },
+    { id: 'import-ics', icon: 'upload', label: 'Import Google Calendar (.ics)', hint: 'Add events from a Google Calendar file to Tempo', run: () => importIcsFile() },
     { id: 'import-mp3', icon: 'music', label: 'Import MP3 files', hint: 'Add local songs to the music tab', run: () => {
       store.setUi({ view: 'music' });
       setTimeout(() => openMp3Picker(), 260);
@@ -209,7 +211,7 @@ function searchRecords(query) {
 export function openShortcuts() {
   const rows = [
     ['⌘ K', 'Command palette'],
-    ['1…7', 'Switch tabs: Planner, Tasks, Notes, Focus, Music, Insights, Settings'],
+    ['1…8', 'Switch tabs: Planner, Bookings, Tasks, Notes, Focus, Music, Insights, Settings'],
     ['N', 'New event'],
     ['⇧ N', 'New task'],
     ['T', 'Jump to today'],

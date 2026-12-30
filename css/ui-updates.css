@@ -31,20 +31,24 @@
   filter: none;
 }
 
-.modal-login-code { max-width: 460px; }
-.modal-login-code .modal-head { padding: 18px 20px 0; }
-.modal-login-code .modal-body { padding: 16px 20px 18px; }
-.modal-login-code .modal-title { font-size: 23px; }
-.modal-login-code .modal-subtitle { font-size: 14px; line-height: 1.45; margin-top: 5px; }
-.modal-login-code .auth-form { gap: 13px; }
-.modal-login-code .field-label { font-size: 12.5px; }
-.modal-login-code .input-code { font-size: 28px; padding: 13px 12px; letter-spacing: .35em; }
-.modal-login-code .form-row-note { font-size: 12.5px; line-height: 1.5; margin-top: 0; }
-.modal-login-code .form-error { font-size: 12.5px; }
-.modal-login-code .btn { font-size: 16px; padding: 12px 16px; border-radius: 10px; }
-.modal-login-code .forgot-links { margin-top: 18px; gap: 14px 22px; align-items: center; }
-.modal-login-code .forgot-links .link-btn { font-size: 12.5px; }
-.modal-login-code .login-code-note { margin-top: 16px; }
+.modal-login-code { max-width: 410px; }
+.modal-login-code .modal-head { padding: 15px 18px 0; }
+.modal-login-code .modal-body { padding: 13px 18px 15px; }
+.modal-login-code .modal-title { font-size: 20px; }
+.modal-login-code .modal-subtitle { font-size: 12.5px; line-height: 1.45; margin-top: 4px; }
+.modal-login-code .auth-form { gap: 11px; }
+.modal-login-code .field-label { font-size: 11.5px; }
+.modal-login-code .input-code { font-size: 24px; padding: 10px 10px; letter-spacing: .28em; }
+.modal-login-code .form-row-note { font-size: 11.5px; line-height: 1.45; margin-top: 0; }
+.modal-login-code .form-error { font-size: 11.5px; }
+.modal-login-code .btn { font-size: 14px; padding: 10px 14px; border-radius: 9px; }
+.modal-login-code .forgot-links { margin-top: 14px; gap: 12px 18px; align-items: center; }
+.modal-login-code .forgot-links .link-btn { font-size: 11.5px; }
+.modal-login-code .login-code-note { margin-top: 12px; }
+
+/* Hide the "Now" badge on the current event. */
+.ev.is-now::after { display: none !important; content: none !important; }
+.ev.is-now .ev-top { padding-right: 0 !important; }
 
 /* Settings shortcuts card spans both columns and fills the row. */
 .shortcut-grid {
@@ -53,26 +57,230 @@
 }
 .shortcut-grid > div { padding: 5px 0; font-size: 11.5px; }
 
-/* Larger reset password popup so every field is easy to read. */
-.modal-forgot { max-width: 520px; }
-.modal-forgot .modal-head { padding: 24px 26px 0; }
-.modal-forgot .modal-body { padding: 20px 26px 26px; }
-.modal-forgot .modal-title { font-size: 26px; line-height: 1.2; }
-.modal-forgot .modal-subtitle { font-size: 16px; line-height: 1.45; margin-top: 6px; }
-.modal-forgot .modal-close { width: 40px; height: 40px; font-size: 18px; }
-.modal-forgot .auth-form { gap: 14px; }
-.modal-forgot .field-label { font-size: 14px; margin-bottom: 2px; }
-.modal-forgot .input { font-size: 17px; padding: 13px 14px; border-radius: 10px; }
-.modal-forgot .btn { font-size: 17px; padding: 13px 18px; border-radius: 10px; }
+/* Notifications show in the top corner, below the top bar. */
+.toast-root {
+  top: calc(var(--topbar-h) + 12px);
+  right: 18px;
+  bottom: auto;
+}
+.toast { transform: translateY(-8px); }
+@media (max-width: 700px) {
+  .toast-root {
+    top: calc(var(--topbar-h) + 8px);
+    right: 12px;
+    left: 12px;
+    bottom: auto;
+    align-items: stretch;
+  }
+}
+
+/* Reset password popup: readable but slightly smaller. */
+.modal-forgot { max-width: 460px; }
+.modal-forgot .modal-head { padding: 19px 21px 0; }
+.modal-forgot .modal-body { padding: 16px 21px 20px; }
+.modal-forgot .modal-title { font-size: 21px; line-height: 1.2; }
+.modal-forgot .modal-subtitle { font-size: 14px; line-height: 1.45; margin-top: 4px; }
+.modal-forgot .modal-close { width: 34px; height: 34px; font-size: 16px; }
+.modal-forgot .auth-form { gap: 12px; }
+.modal-forgot .field-label { font-size: 12.5px; margin-bottom: 2px; }
+.modal-forgot .input { font-size: 15px; padding: 10px 12px; border-radius: 9px; }
+.modal-forgot .btn { font-size: 14.5px; padding: 11px 15px; border-radius: 9px; }
 .modal-forgot .auth-fine,
-.modal-forgot .form-row-note { font-size: 15px; line-height: 1.55; }
+.modal-forgot .form-row-note { font-size: 13px; line-height: 1.5; }
 .modal-forgot .form-row-note { margin-top: 0; }
-.modal-forgot .form-error { font-size: 14px; padding: 10px 12px; }
-.modal-forgot .forgot-links { margin-top: 18px; gap: 14px 22px; }
-.modal-forgot .forgot-links .link-btn { font-size: 15px; }
+.modal-forgot .form-error { font-size: 12.5px; padding: 8px 10px; }
+.modal-forgot .forgot-links { margin-top: 14px; gap: 12px 18px; }
+.modal-forgot .forgot-links .link-btn { font-size: 13px; }
 @media (max-width: 560px) {
-  .modal-forgot .modal-head { padding: 20px 18px 0; }
-  .modal-forgot .modal-body { padding: 16px 18px 20px; }
-  .modal-forgot .modal-title { font-size: 23px; }
-  .modal-forgot .modal-subtitle { font-size: 15px; }
+  .modal-forgot .modal-head { padding: 16px 16px 0; }
+  .modal-forgot .modal-body { padding: 13px 16px 16px; }
+  .modal-forgot .modal-title { font-size: 19px; }
+  .modal-forgot .modal-subtitle { font-size: 13px; }
+}
+
+/* Trusted devices list in Settings > Account settings. */
+.device-block {
+  margin: 2px 0 12px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--panel-2);
+}
+.device-block-head { display: flex; flex-direction: column; gap: 2px; }
+.device-block-head strong { font-size: 12.5px; }
+.device-block-head small { color: var(--muted); font-size: 11px; line-height: 1.45; }
+.device-list { display: flex; flex-direction: column; gap: 7px; margin-top: 10px; }
+.device-list-note { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+.device-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 9px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+}
+.device-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.device-title { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 12px; }
+.device-title .ico { font-size: 13px; color: var(--good); flex: none; }
+.device-title strong { font-weight: 650; overflow-wrap: anywhere; }
+.device-current {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--text-2);
+  font-size: 9.5px;
+  font-weight: 650;
+}
+.device-meta { color: var(--muted); font-size: 10.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.device-facts { display: flex; flex-wrap: wrap; gap: 3px 12px; color: var(--muted); font-size: 10.5px; line-height: 1.4; }
+.device-facts span { display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; }
+.device-facts em { font-style: normal; opacity: 0.85; }
+.device-facts strong { color: var(--text-2); font-weight: 600; overflow-wrap: anywhere; }
+.device-remove { flex: none; }
+@media (max-width: 700px) {
+  .device-item { flex-direction: column; align-items: stretch; gap: 7px; }
+  .device-remove { width: 100%; justify-content: center; min-height: 36px; }
+}
+
+/* Insights: two independent card columns, so cards stack without cross-row gaps. */
+.stats-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+
+/* Focus minutes per day in the Focus & habits card. */
+.focus-days-wrap { margin-top: 11px; }
+.focus-days-wrap h3 { margin-bottom: 7px; font-size: 9.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.focus-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.focus-day { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
+.focus-day-track { display: flex; align-items: flex-end; width: 100%; height: 30px; border-radius: 4px; background: color-mix(in srgb, var(--text) 5%, transparent); overflow: hidden; }
+.focus-day-track span { display: block; width: 100%; border-radius: 4px; background: var(--accent); }
+.focus-day-label { color: var(--muted); font-size: 8.5px; font-weight: 600; text-transform: uppercase; }
+.focus-day.is-today .focus-day-label { color: var(--accent); }
+
+/* Pomodoro guide card on the Focus tab. */
+.focus-guide { padding: 13px 15px; }
+.focus-guide-list { display: flex; flex-direction: column; gap: 7px; margin: 0; padding: 0; list-style: none; counter-reset: pomo; }
+.focus-guide-list li { display: flex; gap: 8px; color: var(--text-2); font-size: 11px; line-height: 1.5; counter-increment: pomo; }
+.focus-guide-list li::before { content: counter(pomo); flex: none; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 9.5px; font-weight: 700; }
+.focus-guide-foot { margin-top: 9px; color: var(--muted); font-size: 10.5px; line-height: 1.5; }
+
+/* Holiday label in planner date boxes: below the date, larger text. */
+.day-head-holiday {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+/* Month view. */
+.page-month { gap: 12px; }
+.month-card { padding: 10px 12px 12px; }
+.month-dow, .month-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.month-dow { padding-bottom: 6px; }
+.month-dow span { padding: 2px 6px; color: var(--muted); font-size: 9.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.month-cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; min-height: 92px; padding: 6px 6px 5px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); cursor: pointer; transition: border-color .12s var(--ease), background .12s var(--ease); }
+.month-cell:hover, .month-cell:focus-visible { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--panel-2); outline: none; }
+.month-cell.is-outside { background: var(--panel); opacity: 1; }
+.month-cell.is-weekend .month-daynum { color: var(--text); }
+.month-cell.is-today { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.month-cell.is-today .month-daynum { color: var(--text); }
+.month-cell-head { display: flex; align-items: baseline; gap: 4px; }
+.month-daynum { color: var(--text); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.month-cell-mon { color: var(--muted); font-size: 8.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.month-cell-holiday { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); font-size: 8.5px; font-weight: 600; line-height: 1.3; }
+.month-cell-events { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.month-ev { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--cat, var(--accent)) 16%, transparent); color: var(--text-2); font-size: 9px; line-height: 1.45; }
+.month-ev .dot { width: 4px; height: 4px; flex: none; border-radius: 50%; background: var(--cat, var(--accent)); }
+.month-ev span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.month-more { padding-left: 4px; color: var(--muted); font-size: 8.5px; }
+@media (max-width: 700px) {
+  .month-card { padding: 7px 6px 8px; }
+  .month-dow, .month-grid { gap: 3px; }
+  .month-dow span { padding: 2px 2px; font-size: 8.5px; }
+  .month-cell { min-height: 68px; padding: 4px 3px; }
+  .month-cell-holiday { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); font-size: 0; }
+  .month-ev { padding: 2px; background: none; }
+  .month-ev span { display: none; }
+  .month-ev .dot { width: 6px; height: 6px; }
+  .month-more { padding-left: 2px; font-size: 8px; }
+}
+
+/* Mini music player: shows the current song on tabs other than Music. */
+.mini-music {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 45;
+  width: min(560px, calc(100vw - 24px));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--shadow);
+}
+.mini-music[hidden] { display: none; }
+.mini-progress { position: absolute; left: 12px; right: 12px; bottom: 5px; height: 2px; border-radius: 99px; background: color-mix(in srgb, var(--text) 10%, transparent); overflow: hidden; }
+.mini-progress span { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--accent); }
+.mini-now { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 9px; }
+.mini-now:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mini-art { width: 36px; height: 36px; flex: none; display: grid; place-items: center; overflow: hidden; border-radius: 8px; background-color: var(--panel-2); background-size: cover; background-position: center; color: var(--muted); }
+.mini-art .ico { font-size: 16px; }
+.mini-art.has-art .ico { display: none; }
+.mini-meta { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.mini-title { font-size: 12px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-artist { font-size: 10px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-controls { flex: none; display: flex; align-items: center; gap: 2px; }
+.mini-btn { width: 28px; height: 28px; }
+.mini-btn .ico { font-size: 15px; }
+.mini-btn:disabled { opacity: .35; cursor: not-allowed; }
+.mini-play { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--accent); color: #fff; cursor: pointer; transition: transform .12s var(--ease), filter .12s var(--ease); }
+.mini-play:hover { filter: brightness(1.08); }
+.mini-play:active { transform: scale(.94); }
+.mini-play .ico { font-size: 15px; }
+body.has-mini-music .view { padding-bottom: 96px; }
+@media (max-width: 700px) {
+  .mini-music { bottom: 10px; width: calc(100vw - 20px); padding: 7px 9px 9px; }
+  .mini-art { width: 32px; height: 32px; }
+  body.has-mini-music .view, body.has-mini-music .view.is-fill { padding-bottom: 84px; }
+}
+
+/* Planner printing: month view, mini player and holiday labels. */
+@media print {
+  .mini-music { display: none !important; }
+  body.has-mini-music .view, body.has-mini-music .view.is-fill { padding-bottom: 0 !important; }
+  .day-head-holiday { font-size: 8pt; }
+
+  .page-month { padding: 11mm; }
+  .page-month .page-head { display: none !important; }
+  .month-card { border: 0; border-radius: 0; padding: 0; background: #fff; }
+  .month-dow { padding-bottom: 2mm; }
+  .month-dow span { padding: 0 1mm; color: var(--text-2); font-size: 7pt; }
+  .month-grid { gap: 1.2mm; }
+  .month-cell, .month-cell:hover, .month-cell:focus-visible {
+    min-height: 24mm;
+    padding: 1.5mm 1.8mm;
+    border-color: var(--line-2);
+    border-radius: 2mm;
+    background: #fff;
+    cursor: default;
+    break-inside: avoid;
+  }
+  .month-cell.is-outside { background: #fff; opacity: 1; }
+  .month-cell.is-today { border-color: var(--line-2); box-shadow: none; }
+  .month-daynum, .month-cell.is-weekend .month-daynum, .month-cell.is-today .month-daynum { color: var(--text); font-size: 9pt; }
+  .month-cell-head { gap: 1.5mm; }
+  .month-cell-mon { color: var(--muted); font-size: 6.4pt; }
+  .month-cell-holiday { color: var(--accent); font-size: 6.8pt; }
+  .month-cell-events { gap: 0.6mm; }
+  .month-ev { padding: 0.5mm 1.2mm; background: color-mix(in srgb, var(--cat, var(--accent)) 15%, #fff); color: var(--text); font-size: 6.8pt; }
+  .month-more { padding-left: 1mm; font-size: 6.5pt; }
 }

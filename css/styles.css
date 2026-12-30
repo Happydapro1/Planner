@@ -3206,12 +3206,31 @@ html[data-motion="off"] .view-enter { animation: none !important; opacity: 1 !im
   .sidebar, .sidebar-scrim, .topbar, .tray, .week-toolbar, .cat-filter,
   .page-week .page-head, .page-actions, .modal-backdrop, .toast-root,
   .palette-backdrop, .grid-hint, .task-actions, .skip-link, .now-line,
-  .ev-resize, .ev-repeat, .ev-task, .agenda-task, .cat-reset, .music-player { display: none !important; }
+  .ev-resize, .ev-repeat, .ev-task, .agenda-task, .cat-reset, .music-player, .mini-music { display: none !important; }
 
   .app, .main { display: block; height: auto; min-height: 0; }
   .view, .view.is-fill { display: block; padding: 0; overflow: visible; }
   .view.is-fill > .page, .page, .page-week { display: block; height: auto; overflow: visible; }
   .page-week { padding: 11mm; }
+
+  /* A timed week/day prints on one A4 sheet: the masthead and day heads keep
+     their height and the grid fills all the paper that is left. */
+  .view .page.page-week.page-timetable {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    height: 208mm;
+    overflow: hidden;
+  }
+  .page-timetable .week-layout { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .page-timetable .week-shell { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .page-timetable .week-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .page-timetable .week-head { flex: none; }
+  .page-timetable .week-body { flex: 1; min-height: 0; height: auto; display: flex; align-items: stretch; }
+  .page-timetable .time-ruler,
+  .page-timetable .grid-body { height: auto; align-self: stretch; }
+  .page-timetable .hour-label,
+  .page-timetable .grid-line { top: var(--top-pct) !important; }
 
   /* Motion never applies on paper: a view caught mid-fade must still print. */
   .view-enter, .bar-fill { animation: none !important; }
@@ -3238,31 +3257,43 @@ html[data-motion="off"] .view-enter { animation: none !important; opacity: 1 !im
   .week-layout { display: block; }
   .week-shell {
     flex: none;
+    height: auto;
     border: 1px solid var(--line-2);
     border-radius: 0;
     background: #fff;
     overflow: visible;
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
-  .week-scroll { flex: none; overflow: visible; max-height: none; }
-  .week-head { position: static; background: #fff; border-bottom: 1px solid var(--line-2); }
+  .week-scroll { flex: none; height: auto; overflow: visible; max-height: none; }
+  .week-head {
+    position: static;
+    background: #fff;
+    border-bottom: 1px solid var(--line-2);
+    break-after: avoid;
+    page-break-after: avoid;
+  }
   .gutter-head { width: 16mm; border-right: 1px solid var(--line); }
   .day-head { padding: 4px 7px 5px; background: none; }
   .day-head:hover { background: none; }
-  .day-head-name { font-size: 7pt; letter-spacing: .1em; }
-  .day-head-date { font-size: 11pt; }
+  .day-head-name { font-size: 7.6pt; letter-spacing: .1em; }
+  .day-head-date { font-size: 12.5pt; }
   .day-head-meta { display: none !important; }
   /* every day prints the same — the "today" highlight is dropped on paper */
   .day-head.is-today { background: none; box-shadow: none; }
   .day-head.is-today .day-head-name,
   .day-head.is-today .day-head-date { color: var(--text); }
 
-  /* Hour and slot heights come from the planner's own time settings (see week.js). */
-  .week-body { --hour-h: var(--print-hour-h, 32px) !important; --slot-h: var(--print-slot-h, 16px) !important; break-inside: avoid; }
+  .week-body {
+    height: auto;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
   .time-ruler { position: relative; left: auto; z-index: auto; width: 16mm; background: #fff; }
-  .hour-label { background: #fff; font-size: 7.6pt; line-height: 1.2; color: var(--text-2); padding: 0 3px; }
+  .hour-label { background: #fff; font-size: 8.2pt; line-height: 1.2; color: var(--text-2); padding: 0 3px; }
   .grid-line { border-top-color: #c9ced6; }
   .grid-line.is-hour { border-top-color: #9aa1ad; }
-  .grid-body { break-inside: avoid; }
+  .grid-body { break-inside: avoid; page-break-inside: avoid; }
   .day-col { background-color: #fff; break-inside: avoid; }
   .day-col.is-today { background-color: #fff; }
   .day-col.is-drop-target { background-color: transparent; box-shadow: none; }
@@ -3281,10 +3312,17 @@ html[data-motion="off"] .view-enter { animation: none !important; opacity: 1 !im
     break-inside: avoid;
     print-color-adjust: exact;
   }
+  /* A running block prints like every other block — no glow or highlight. */
+  .ev.is-now {
+    z-index: 2;
+    border-color: color-mix(in srgb, var(--cat, var(--accent)) 45%, #000 20%);
+    background: color-mix(in srgb, var(--cat, var(--accent)) 15%, #fff);
+    box-shadow: none !important;
+  }
   .ev-bar { width: 3px; print-color-adjust: exact; }
-  .ev-top { font-size: 6.6pt; }
-  .ev-title { font-size: 7.6pt; line-height: 1.15; white-space: normal; overflow-wrap: anywhere; }
-  .ev.is-tiny .ev-title { font-size: 7pt; }
+  .ev-top { font-size: 7pt; }
+  .ev-title { font-size: 8.2pt; line-height: 1.15; white-space: normal; overflow-wrap: anywhere; }
+  .ev.is-tiny .ev-title { font-size: 7.4pt; }
   .ev-loc, .ev-cat { display: none !important; }
 
   /* ------------------------------------------------------ agenda */

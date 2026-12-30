@@ -1,6 +1,6 @@
 /* Weekly insights: load, categories, focus and planning health. */
 
-import * as store from '../store.js?v=3';
+import * as store from '../store.js?v=4';
 import { icon, pageHead } from '../ui.js';
 import {
   dateKey, parseKey, addDays, startOfWeek, weekDates, formatRange, durationLabel,
@@ -110,6 +110,15 @@ export function renderStats(root, state) {
   const freeGaps = dates.map((d) => ({ date: d, gap: longestFreeGap(state, d) }));
   const bestGap = freeGaps.reduce((best, g) => (g.gap > best.gap ? g : best), freeGaps[0]);
 
+  const focusByDay = dates.map((d) => ({
+    date: d,
+    minutes: state.focusSessions.filter((x) => x.date === dateKey(d)).reduce((sum, x) => sum + x.minutes, 0),
+  }));
+  const maxFocusDay = Math.max(25, ...focusByDay.map((d) => d.minutes));
+  const bestFocusDay = focusByDay.reduce((best, d) => (d.minutes > best.minutes ? d : best), focusByDay[0]);
+  const activeDays = dates.filter((d) => focusByDay.some((f) => dateKey(f.date) === dateKey(d) && f.minutes > 0) || doneThisWeek.some((t) => t.doneAt === dateKey(d))).length;
+  const focusShare = totalMinutes > 0 ? Math.round((focusMinutes / totalMinutes) * 100) : 0;
+
   const insights = [];
   if (busiest && busiest.minutes > 0) {
     insights.push({
@@ -164,6 +173,13 @@ export function renderStats(root, state) {
       tone: '',
       text: `Below half of target: ${behind.slice(0, 3).map((c) => esc(c.cat.name)).join(', ')}.`,
       action: { label: 'Targets', view: 'settings' },
+    });
+  }
+  if (bestFocusDay && bestFocusDay.minutes > 0) {
+    insights.push({
+      icon: 'timer',
+      tone: 'good',
+      text: `<strong>${bestFocusDay.date.toLocaleDateString(undefined, { weekday: 'long' })}</strong> was your best focus day — ${durationLabel(bestFocusDay.minutes)}.`,
     });
   }
   if (!insights.length) {
@@ -221,101 +237,129 @@ export function renderStats(root, state) {
           foot: `${totalDone} of ${state.tasks.length} tasks all-time`,
           tone: 'is-good',
         })}
+        ${statCard({
+          label: 'Focus share',
+          value: `${focusShare}%`,
+          iconName: 'timer',
+          foot: `${durationLabel(focusMinutes) || '0m'} of scheduled time`,
+        })}
+        ${statCard({
+          label: 'Active days',
+          value: `${activeDays}/${dates.length}`,
+          iconName: 'sparkles',
+          foot: 'with focus or done tasks',
+        })}
       </div>
 
       <div class="stats-columns">
-        <div class="card chart-card">
-          <div class="card-head">
-            <h2>Daily load</h2>
-            <span class="card-sub">Scheduled hours per day</span>
-          </div>
-          <div class="bar-chart">
-            ${dayTotals
-              .map(
-                (d) => `
-              <div class="bar-col ${isToday(d.date) ? 'is-today' : ''}" title="${d.date.toLocaleDateString(undefined, { weekday: 'long' })}: ${durationLabel(d.minutes)}">
-                <span class="bar-value">${d.minutes ? durationLabel(d.minutes) : ''}</span>
-                <div class="bar-track"><span class="bar-fill" style="height:${Math.max(2, (d.minutes / maxDay) * 100)}%"></span></div>
-                <span class="bar-label">${DAY_SHORT[d.date.getDay()]}</span>
-              </div>`,
-              )
-              .join('')}
-          </div>
-        </div>
-
-        <div class="card cat-card">
-          <div class="card-head">
-            <h2>Where time goes</h2>
-            <a class="card-link" href="#settings" data-open-settings>Edit targets</a>
-          </div>
-          <div class="cat-breakdown">
-            ${byCat
-              .map(
-                ({ cat, minutes, target }) => `
-              <div class="cat-row">
-                <div class="cat-row-head">
-                  <span class="cat-name"><i class="dot" style="--cat:${store.catColor(cat.id)}"></i>${esc(cat.name)}</span>
-                  <span class="cat-time">${durationLabel(minutes)}${target ? ` <em>/ ${durationLabel(target)}</em>` : ''}</span>
-                </div>
-                <div class="cat-track" title="${target ? `${pct(minutes, target)}% of weekly target` : 'No target set'}">
-                  <span class="cat-fill" style="width:${target ? Math.min(100, pct(minutes, target)) : minutes ? 100 : 0}%;--cat:${store.catColor(cat.id)}"></span>
-                </div>
-              </div>`,
-              )
-              .join('')}
-          </div>
-        </div>
-      </div>
-
-      <div class="stats-columns">
-        <div class="card insights-card">
-          <div class="card-head">
-            <h2>What stands out</h2>
-            <span class="card-sub">Auto-generated from your plan</span>
-          </div>
-          <div class="insight-list">
-            ${insights
-              .map(
-                (item) => `
-              <div class="insight ${item.tone ? `is-${item.tone}` : ''}">
-                <span class="insight-icon">${icon(item.icon)}</span>
-                <p>${item.text}</p>
-                ${item.action ? `<button type="button" class="btn btn-sm btn-ghost" data-goto="${item.action.view}">${esc(item.action.label)}</button>` : ''}
-              </div>`,
-              )
-              .join('')}
-          </div>
-        </div>
-
-        <div class="card habits-card">
-          <div class="card-head">
-            <h2>Focus & habits</h2>
-            <span class="card-sub">Consistency beats intensity</span>
-          </div>
-          <div class="habit-hero">
-            <div class="streak-ring" style="--p:${Math.min(100, streak * 10)}%">
-              <div class="streak-inner"><strong>${streak}</strong><span>day streak</span></div>
+        <div class="stats-col">
+          <div class="card chart-card">
+            <div class="card-head">
+              <h2>Daily load</h2>
+              <span class="card-sub">Scheduled hours per day</span>
             </div>
-            <div class="habit-stats">
-              <div class="habit-stat"><span>Focus this week</span><strong>${durationLabel(focusMinutes)}</strong></div>
-              <div class="habit-stat"><span>Avg session</span><strong>${focusSessions.length ? durationLabel(Math.round(focusMinutes / focusSessions.length)) : '—'}</strong></div>
-              <div class="habit-stat"><span>Blocks per day</span><strong>${(dates.reduce((n, d) => n + map[dateKey(d)].length, 0) / dates.length).toFixed(1)}</strong></div>
-              <div class="habit-stat"><span>Overlapping pairs</span><strong>${conflictPairs}</strong></div>
+            <div class="bar-chart">
+              ${dayTotals
+                .map(
+                  (d) => `
+                <div class="bar-col ${isToday(d.date) ? 'is-today' : ''}" title="${d.date.toLocaleDateString(undefined, { weekday: 'long' })}: ${durationLabel(d.minutes)}">
+                  <span class="bar-value">${d.minutes ? durationLabel(d.minutes) : ''}</span>
+                  <div class="bar-track"><span class="bar-fill" style="height:${Math.max(2, (d.minutes / maxDay) * 100)}%"></span></div>
+                  <span class="bar-label">${DAY_SHORT[d.date.getDay()]}</span>
+                </div>`,
+                )
+                .join('')}
             </div>
           </div>
-          <div class="habit-targets">
-            <h3>Weekly targets</h3>
-            ${byCat
-              .filter((c) => c.target > 0)
-              .map(
-                (c) => `
-              <div class="target-row">
-                <span>${esc(c.cat.name)}</span>
-                <div class="target-track"><span style="width:${Math.min(100, pct(c.minutes, c.target))}%;--cat:${store.catColor(c.cat.id)}"></span></div>
-                <em>${durationLabel(c.minutes)}</em>
-              </div>`,
-              )
-              .join('') || '<p class="card-empty">No targets yet — set them in Settings.</p>'}
+
+          <div class="card insights-card">
+            <div class="card-head">
+              <h2>What stands out</h2>
+              <span class="card-sub">Auto-generated from your plan</span>
+            </div>
+            <div class="insight-list">
+              ${insights
+                .map(
+                  (item) => `
+                <div class="insight ${item.tone ? `is-${item.tone}` : ''}">
+                  <span class="insight-icon">${icon(item.icon)}</span>
+                  <p>${item.text}</p>
+                  ${item.action ? `<button type="button" class="btn btn-sm btn-ghost" data-goto="${item.action.view}">${esc(item.action.label)}</button>` : ''}
+                </div>`,
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="stats-col">
+          <div class="card cat-card">
+            <div class="card-head">
+              <h2>Where time goes</h2>
+              <a class="card-link" href="#settings" data-open-settings>Edit targets</a>
+            </div>
+            <div class="cat-breakdown">
+              ${byCat
+                .map(
+                  ({ cat, minutes, target }) => `
+                <div class="cat-row">
+                  <div class="cat-row-head">
+                    <span class="cat-name"><i class="dot" style="--cat:${store.catColor(cat.id)}"></i>${esc(cat.name)}</span>
+                    <span class="cat-time">${durationLabel(minutes)}${target ? ` <em>/ ${durationLabel(target)}</em>` : ''}</span>
+                  </div>
+                  <div class="cat-track" title="${target ? `${pct(minutes, target)}% of weekly target` : 'No target set'}">
+                    <span class="cat-fill" style="width:${target ? Math.min(100, pct(minutes, target)) : minutes ? 100 : 0}%;--cat:${store.catColor(cat.id)}"></span>
+                  </div>
+                </div>`,
+                )
+                .join('')}
+            </div>
+          </div>
+
+          <div class="card habits-card">
+            <div class="card-head">
+              <h2>Focus & habits</h2>
+              <span class="card-sub">Consistency beats intensity</span>
+            </div>
+            <div class="habit-hero">
+              <div class="streak-ring" style="--p:${Math.min(100, streak * 10)}%">
+                <div class="streak-inner"><strong>${streak}</strong><span>day streak</span></div>
+              </div>
+              <div class="habit-stats">
+                <div class="habit-stat"><span>Focus this week</span><strong>${durationLabel(focusMinutes)}</strong></div>
+                <div class="habit-stat"><span>Avg session</span><strong>${focusSessions.length ? durationLabel(Math.round(focusMinutes / focusSessions.length)) : '—'}</strong></div>
+                <div class="habit-stat"><span>Blocks per day</span><strong>${(dates.reduce((n, d) => n + map[dateKey(d)].length, 0) / dates.length).toFixed(1)}</strong></div>
+                <div class="habit-stat"><span>Overlapping pairs</span><strong>${conflictPairs}</strong></div>
+              </div>
+            </div>
+            <div class="focus-days-wrap">
+              <h3>Focus by day</h3>
+              <div class="focus-days">
+                ${focusByDay
+                  .map(
+                    (d) => `
+                <div class="focus-day ${isToday(d.date) ? 'is-today' : ''}" title="${esc(d.date.toLocaleDateString(undefined, { weekday: 'long' }))}: ${durationLabel(d.minutes)}">
+                  <div class="focus-day-track"><span style="height:${d.minutes ? Math.max(8, Math.round((d.minutes / maxFocusDay) * 100)) : 0}%"></span></div>
+                  <span class="focus-day-label">${DAY_SHORT[d.date.getDay()]}</span>
+                </div>`,
+                  )
+                  .join('')}
+              </div>
+            </div>
+            <div class="habit-targets">
+              <h3>Weekly targets</h3>
+              ${byCat
+                .filter((c) => c.target > 0)
+                .map(
+                  (c) => `
+                <div class="target-row">
+                  <span>${esc(c.cat.name)}</span>
+                  <div class="target-track"><span style="width:${Math.min(100, pct(c.minutes, c.target))}%;--cat:${store.catColor(c.cat.id)}"></span></div>
+                  <em>${durationLabel(c.minutes)}</em>
+                </div>`,
+                )
+                .join('') || '<p class="card-empty">No targets yet — set them in Settings.</p>'}
+            </div>
           </div>
         </div>
       </div>

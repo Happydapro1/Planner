@@ -259,9 +259,10 @@ export function mountBoard(hostEl, { page, onExit }) {
         obj.h = clamp(n(obj.h, 180), 60, 1600);
         obj.text = String(obj.text ?? '').slice(0, 20000);
       } else if (obj.t === 'code') {
-        obj.w = clamp(n(obj.w, 320), 160, 2400);
-        obj.h = clamp(n(obj.h, 120), 60, 4000);
+        obj.w = clamp(n(obj.w, 320), 80, 2400);
+        obj.h = clamp(n(obj.h, 120), 30, 4000);
         obj.lang = LANG_LIST.some((l) => l.id === obj.lang) ? obj.lang : 'javascript';
+        obj.sc = clamp(n(obj.sc, 1), 0.2, 6);
         obj.code = String(obj.code ?? '').slice(0, 40000);
       } else if (obj.t === 'img') {
         obj.w = clamp(n(obj.w, 320), 20, 4000);
@@ -689,11 +690,12 @@ export function mountBoard(hostEl, { page, onExit }) {
   }
 
   function codeBitmap(o) {
-    const key = [o.lang, o.w, o.h, o.code].join('\u0001');
+    const key = [o.lang, o.w, o.h, o.sc || 1, o.code].join('\u0001');
     const hit = codeCache.get(o.id);
     if (hit && hit.key === key) return hit.canvas;
-    const w = Math.max(120, Number(o.w) || 320);
-    const h = Math.max(60, Number(o.h) || 120);
+    const w = Math.max(80, Number(o.w) || 320);
+    const h = Math.max(30, Number(o.h) || 120);
+    const sc = clamp(Number(o.sc) || 1, 0.2, 6);
     const scale = 2;
     const cv = document.createElement('canvas');
     cv.width = Math.max(1, Math.round(w * scale));
@@ -701,41 +703,44 @@ export function mountBoard(hostEl, { page, onExit }) {
     const c = cv.getContext('2d');
     c.scale(scale, scale);
     const pal = paletteOf(o.lang);
-    rr(c, 0, 0, w, h, 12);
+    const headH = CODE_HEAD * sc;
+    const pad = CODE_PAD * sc;
+    const rad = 12 * sc;
+    rr(c, 0, 0, w, h, rad);
     c.fillStyle = pal.bg;
     c.fill();
     c.save();
-    rr(c, 0, 0, w, h, 12);
+    rr(c, 0, 0, w, h, rad);
     c.clip();
     c.fillStyle = pal.bar;
-    c.fillRect(0, 0, w, CODE_HEAD);
+    c.fillRect(0, 0, w, headH);
     c.restore();
     c.fillStyle = pal.accent;
     c.beginPath();
-    c.arc(16, CODE_HEAD / 2, 4, 0, Math.PI * 2);
+    c.arc(16 * sc, headH / 2, 4 * sc, 0, Math.PI * 2);
     c.fill();
     c.fillStyle = pal.fg;
     c.globalAlpha = 0.78;
-    c.font = '600 10px ' + FONT_STACK;
+    c.font = `600 ${10 * sc}px ${FONT_STACK}`;
     c.textBaseline = 'middle';
     c.textAlign = 'left';
-    c.fillText(langLabel(o.lang).toUpperCase(), 27, CODE_HEAD / 2 + 0.5);
+    c.fillText(langLabel(o.lang).toUpperCase(), 27 * sc, headH / 2 + 0.5 * sc);
     c.globalAlpha = 1;
     const lines = highlightLines(o.code || '', o.lang);
-    const gutter = lines.length > 1 ? String(lines.length).length * 8 + 14 : 0;
-    c.font = `${CODE_SIZE}px ${CODE_FONT}`;
+    const gutter = lines.length > 1 ? (String(lines.length).length * 8 + 14) * sc : 0;
+    c.font = `${CODE_SIZE * sc}px ${CODE_FONT}`;
     c.textBaseline = 'top';
     c.save();
     c.beginPath();
-    c.rect(0, CODE_HEAD, w, h - CODE_HEAD);
+    c.rect(0, headH, w, h - headH);
     c.clip();
-    let y = CODE_HEAD + CODE_PAD - 3;
-    const left = CODE_PAD + gutter;
+    let y = headH + pad - 3 * sc;
+    const left = pad + gutter;
     for (let i = 0; i < lines.length; i += 1) {
       if (y > h) break;
       if (gutter) {
         c.fillStyle = pal.com;
-        c.fillText(String(i + 1).padStart(String(lines.length).length, ' '), CODE_PAD, y);
+        c.fillText(String(i + 1).padStart(String(lines.length).length, ' '), pad, y);
       }
       let x = left;
       for (const tok of lines[i]) {
@@ -743,11 +748,11 @@ export function mountBoard(hostEl, { page, onExit }) {
         c.fillText(tok.t, x, y);
         x += c.measureText(tok.t).width;
       }
-      y += CODE_LINE;
+      y += CODE_LINE * sc;
     }
     c.restore();
     c.lineWidth = 1;
-    rr(c, 0.5, 0.5, w - 1, h - 1, 12);
+    rr(c, 0.5, 0.5, w - 1, h - 1, rad);
     c.strokeStyle = 'rgba(148,163,184,0.35)';
     c.stroke();
     if (codeCache.size > 60) codeCache.clear();
@@ -1920,6 +1925,7 @@ export function mountBoard(hostEl, { page, onExit }) {
           if (Math.hypot(sp.sx - hx, sp.sy - hy) <= 13) {
             interaction = {
               type: 'resize', obj: sel, start: w, origW: sel.w, origH: sel.h, origX: sel.x, origY: sel.y,
+              origScale: Number(sel.sc) || 1,
               preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
             };
             return;
@@ -2006,8 +2012,15 @@ export function mountBoard(hostEl, { page, onExit }) {
       o.w = clamp(Math.round(it.origW + dx), 60, 3200);
       o.h = Math.max(40, Math.round(o.w * (it.origH / it.origW)));
     } else if (o.t === 'code') {
-      o.w = clamp(Math.round(it.origW + dx), 220, 2400);
-      o.h = clamp(Math.round(it.origH + dy), 100, 4000);
+      const rw = (it.origW + dx) / Math.max(1, it.origW);
+      const rh = (it.origH + dy) / Math.max(1, it.origH);
+      let factor = clamp((rw + rh) / 2, 0.1, 6);
+      const minF = Math.max(80 / Math.max(1, it.origW), 30 / Math.max(1, it.origH), 0.2);
+      const maxF = Math.min(2400 / Math.max(1, it.origW), 4000 / Math.max(1, it.origH), 6);
+      factor = clamp(factor, minF, maxF);
+      o.w = Math.round(it.origW * factor);
+      o.h = Math.round(it.origH * factor);
+      o.sc = clamp((Number(it.origScale) || 1) * factor, 0.2, 6);
     }
     requestDraw();
     throttlePut(o);
@@ -2279,7 +2292,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     const size = measureCode('', lang);
     const obj = {
       id: uid('cd'), t: 'code', x: round2(w.x), y: round2(w.y), w: size.width, h: size.height,
-      lang, code: '', m: Date.now(),
+      lang, sc: 1, code: '', m: Date.now(),
     };
     setLocalObject(obj);
     selectOnly(obj.id);
@@ -2331,14 +2344,32 @@ export function mountBoard(hostEl, { page, onExit }) {
       const bodyEl = wrap.querySelector('[data-code-body]');
       const linesEl = wrap.querySelector('[data-code-lines]');
       const boxEl = wrap.querySelector('.wb-edit-code');
+      const headEl = wrap.querySelector('.wb-edit-code-head');
+      const sc = clamp(Number(obj.sc) || 1, 0.2, 6);
+      if (headEl) {
+        headEl.style.flexBasis = `${CODE_HEAD * sc}px`;
+        headEl.style.height = `${CODE_HEAD * sc}px`;
+        headEl.style.fontSize = `${10 * sc}px`;
+      }
       const syncScroll = () => {
         hlEl.style.transform = `translate(${-inputEl.scrollLeft}px, ${-inputEl.scrollTop}px)`;
         linesEl.style.transform = `translateY(${-inputEl.scrollTop}px)`;
       };
       const updateGutter = () => {
         const count = Math.max(1, inputEl.value.split('\n').length);
-        const gw = String(count).length * 8 + 14;
+        const gw = (String(count).length * 8 + 14) * sc;
         boxEl.style.setProperty('--code-gutter', `${gw}px`);
+        const padTop = (CODE_PAD - 3) * sc;
+        const pad = `${padTop}px ${14 * sc}px ${padTop}px ${gw + CODE_PAD * sc}px`;
+        linesEl.style.fontSize = `${CODE_SIZE * sc}px`;
+        linesEl.style.lineHeight = `${CODE_LINE * sc}px`;
+        linesEl.style.padding = `${padTop}px ${6 * sc}px ${padTop}px 0`;
+        hlEl.style.fontSize = `${CODE_SIZE * sc}px`;
+        hlEl.style.lineHeight = `${CODE_LINE * sc}px`;
+        hlEl.style.padding = pad;
+        inputEl.style.fontSize = `${CODE_SIZE * sc}px`;
+        inputEl.style.lineHeight = `${CODE_LINE * sc}px`;
+        inputEl.style.padding = pad;
         linesEl.textContent = Array.from({ length: count }, (_, i) => String(i + 1)).join('\n');
       };
       const renderHl = () => {
@@ -2349,8 +2380,9 @@ export function mountBoard(hostEl, { page, onExit }) {
       };
       const growCode = () => {
         const m = measureCode(obj.code || '', obj.lang);
-        obj.w = Math.max(Number(obj.w) || 240, m.width);
-        obj.h = Math.max(Number(obj.h) || 120, m.height);
+        const cs = clamp(Number(obj.sc) || 1, 0.2, 6);
+        obj.w = Math.max(Number(obj.w) || 240, Math.round(m.width * cs));
+        obj.h = Math.max(Number(obj.h) || 120, Math.round(m.height * cs));
         const box = wrap.querySelector('.wb-edit-code');
         if (box) {
           box.style.width = `${obj.w}px`;

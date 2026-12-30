@@ -586,23 +586,85 @@
   padding: 0 4px;
 }
 .wb-edit-code-head span { margin-left: auto; opacity: .65; white-space: nowrap; }
-.wb-edit-code-text {
+.wb-edit-code-body {
+  position: relative;
   flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.wb-edit-code-hl {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: 0;
+  padding: 11px 14px;
+  font: 13px/19px var(--mono);
+  white-space: pre;
+  tab-size: 2;
+  pointer-events: none;
+  will-change: transform;
+}
+.wb-edit-code-text {
+  position: absolute;
+  inset: 0;
   width: 100%;
+  height: 100%;
   margin: 0;
   padding: 11px 14px;
   border: none;
   outline: none;
   resize: none;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
   font: 13px/19px var(--mono);
   white-space: pre;
   overflow: auto;
   tab-size: 2;
 }
+.wb-edit-code-text::selection { background: rgba(99, 102, 241, .42); }
 
 /* PDF and share dialogs */
 .wb-pdf-info { font-size: 12.5px; color: var(--muted); line-height: 1.5; }
 .wb-pdf-form { display: flex; flex-direction: column; gap: 12px; }
+.wb-pdf-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 12px;
+  border: 1.5px dashed color-mix(in srgb, var(--accent) 45%, var(--line));
+  border-radius: 12px;
+  background: var(--panel-2);
+  cursor: pointer;
+  text-align: center;
+  transition: border-color .12s, background .12s;
+}
+.wb-pdf-pick:hover, .wb-pdf-pick.is-over {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel-2));
+}
+.wb-pdf-pick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.wb-pdf-pick-btn .ico svg { width: 15px; height: 15px; }
+.wb-pdf-pick-name {
+  font-size: 12px;
+  color: var(--muted);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-pdf-pick-name.has-file { color: var(--text); font-weight: 600; }
 .wb-share { display: flex; flex-direction: column; gap: 12px; }
 .wb-share-row { display: flex; gap: 8px; align-items: center; }
 .wb-share-row .input { flex: 1; min-width: 0; font-size: 12px; }

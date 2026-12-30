@@ -12,7 +12,7 @@ import { renderStats } from './views/stats.js?v=6';
 import { renderSettings } from './views/settings.js?v=26';
 import { renderBooking } from './views/booking.js?v=11';
 import { initBookingCalendar } from './booking-calendar.js?v=3';
-import { renderWhiteboard, handleWhiteboardLink, leaveWhiteboard } from './views/whiteboard.js?v=4';
+import { renderWhiteboard, handleWhiteboardLink, leaveWhiteboard } from './views/whiteboard.js?v=5';
 import { openPalette, openShortcuts } from './palette.js?v=14';
 import { openEventModal } from './event-modal.js?v=14';
 import { openTaskModal } from './task-modal.js?v=4';
@@ -320,6 +320,19 @@ function checkReminders() {
     }
   }
 }
+
+/* ---------------------------------------------------------- zoom lock */
+
+/* Keep browser page zoom off. The whiteboard canvas has its own zoom. */
+window.addEventListener('wheel', (e) => {
+  if (e.ctrlKey || e.metaKey) e.preventDefault();
+}, { passive: false, capture: true });
+window.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  if (['+', '=', '-', '_', '0', ')'].includes(e.key)) e.preventDefault();
+}, true);
+window.addEventListener('gesturestart', (e) => e.preventDefault());
+window.addEventListener('gesturechange', (e) => e.preventDefault());
 
 /* ------------------------------------------------------- install prompt */
 

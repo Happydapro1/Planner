@@ -30,7 +30,7 @@ const DEFS = {
     c: { bg: '#0d1526', bar: '#141f35', fg: '#dbe6f5', com: '#64748b', kw: '#f472b6', str: '#86efac', num: '#fdba74', fn: '#7dd3fc', type: '#fcd34d', accent: '#f472b6' },
     line: '//', block: ['/*', '*/'], quotes: ["'", '"', '`'],
     kw: 'const let var function return if else for while do switch case break continue new class extends super this typeof instanceof in of async await try catch finally throw delete void yield import export from default static get set true false null undefined',
-    types: 'Array Object String Number Boolean Promise Map Set WeakMap WeakSet Date Math JSON console window document Error RegExp Symbol BigInt Intl fetch setTimeout clearTimeout setInterval clearInterval requestAnimationFrame localStorage',
+    types: 'Array Object String Number Boolean Promise Map Set WeakMap WeakSet Date Math JSON console window document Error RegExp Symbol BigInt Intl fetch setTimeout clearTimeout setInterval clearInterval requestAnimationFrame localStorage parseInt parseFloat isNaN isFinite encodeURI decodeURI encodeURIComponent decodeURIComponent alert confirm prompt URL URLSearchParams Response Request Headers FormData Blob File FileReader Image Audio Event CustomEvent HTMLElement Node Element AbortController crypto navigator queueMicrotask structuredClone atob btoa',
   },
   typescript: {
     label: 'TypeScript',
@@ -44,7 +44,7 @@ const DEFS = {
     c: { bg: '#0b1a24', bar: '#102833', fg: '#d7ecf3', com: '#5f7d8c', kw: '#38bdf8', str: '#a3e635', num: '#fbbf24', fn: '#f472b6', type: '#f9a8d4', accent: '#facc15' },
     line: '#', triple: ['"""', "'''"], extra: [{ re: String.raw`@[A-Za-z_][\w.]*`, k: 'fn' }],
     kw: 'def class return if elif else for while in not and or is None True False import from as with try except finally raise lambda yield pass break continue global nonlocal assert del async await match case self',
-    types: 'print len range str int float list dict tuple set bool bytes object type Exception ValueError TypeError KeyError super open enumerate zip map filter sum min max sorted abs any all isinstance input',
+    types: 'print len range str int float list dict tuple set bool bytes object type Exception ValueError TypeError KeyError super open enumerate zip map filter sum min max sorted abs any all isinstance input hash hex oct bin chr ord repr format callable getattr setattr hasattr issubclass divmod pow round id eval exec next iter reversed frozenset bytearray',
   },
   html: {
     label: 'HTML',
@@ -95,7 +95,7 @@ const DEFS = {
     c: { bg: '#1c130c', bar: '#2b1d13', fg: '#f6ead9', com: '#8a735f', kw: '#fb923c', str: '#a3e635', num: '#facc15', fn: '#60a5fa', type: '#fca5a5', accent: '#fb923c' },
     line: '//', block: ['/*', '*/'], extra: [{ re: String.raw`@[A-Za-z_]\w*`, k: 'type' }],
     kw: 'public private protected class interface extends implements static final void new return if else for while do switch case break continue try catch finally throw throws import package this super instanceof abstract synchronized volatile transient native boolean byte char short int long float double true false null var record enum default yield',
-    types: 'String Integer Long Double Float Boolean Character Object List ArrayList Map HashMap Set HashSet Arrays System Math Exception RuntimeException Thread Runnable',
+    types: 'String Integer Long Double Float Boolean Character Object List ArrayList Map HashMap Set HashSet Arrays System Math Exception RuntimeException Thread Runnable println printf print parseInt parseDouble valueOf toString equals hashCode length',
   },
   cpp: {
     label: 'C/C++',
@@ -109,49 +109,49 @@ const DEFS = {
     c: { bg: '#160f22', bar: '#211733', fg: '#eadfff', com: '#7d6f96', kw: '#c084fc', str: '#6ee7b7', num: '#fbbf24', fn: '#60a5fa', type: '#5eead4', accent: '#c084fc' },
     line: '//', block: ['/*', '*/'], extra: [{ re: String.raw`\[[A-Za-z_]\w*(?:\([^)\n]*\))?\]`, k: 'type' }],
     kw: 'using namespace class struct interface public private protected internal static readonly const void int string bool var new return if else for foreach while do switch case break continue try catch finally throw async await override virtual abstract sealed partial record enum true false null this base get set in out ref',
-    types: 'Console List Dictionary Task IEnumerable String Int32 Double Boolean Object DateTime Guid Linq Exception',
+    types: 'Console List Dictionary Task IEnumerable String Int32 Double Boolean Object DateTime Guid Linq Exception WriteLine Write ReadLine Parse TryParse Format Join',
   },
   go: {
     label: 'Go',
     c: { bg: '#08202b', bar: '#0d2d3c', fg: '#d6f0fa', com: '#58808f', kw: '#22d3ee', str: '#86efac', num: '#fbbf24', fn: '#fde68a', type: '#93c5fd', accent: '#22d3ee' },
     line: '//', block: ['/*', '*/'], quotes: ['"', '`'],
     kw: 'package import func var const type struct interface map chan go defer return if else for range switch case default break continue select true false nil goto fallthrough',
-    types: 'string int int8 int16 int32 int64 uint uint8 uint16 uint32 uint64 float32 float64 bool byte rune error make new len cap append copy delete panic recover fmt Println Printf',
+    types: 'string int int8 int16 int32 int64 uint uint8 uint16 uint32 uint64 float32 float64 bool byte rune error make new len cap append copy delete panic recover fmt Println Printf Sprintf Scanf Errorf len cap',
   },
   rust: {
     label: 'Rust',
     c: { bg: '#1f120c', bar: '#2d1b12', fg: '#f5e6dc', com: '#8a6f5f', kw: '#fb7185', str: '#fde68a', num: '#fdba74', fn: '#38bdf8', type: '#a7f3d0', accent: '#fb7185' },
     line: '//', block: ['/*', '*/'],
     kw: 'fn let mut const static struct enum trait impl pub use mod crate super self Self return if else match for while loop in break continue as ref move where unsafe async await dyn true false',
-    types: 'String str i8 i16 i32 i64 i128 u8 u16 u32 u64 f32 f64 bool char usize isize Vec Option Some None Result Ok Err Box HashMap println format',
+    types: 'String str i8 i16 i32 i64 i128 u8 u16 u32 u64 f32 f64 bool char usize isize Vec Option Some None Result Ok Err Box HashMap println eprintln vec format assert matches',
   },
   php: {
     label: 'PHP',
     c: { bg: '#10142b', bar: '#181e42', fg: '#dfe4ff', com: '#6c769e', kw: '#818cf8', str: '#86efac', num: '#fbbf24', fn: '#f472b6', type: '#7dd3fc', accent: '#818cf8' },
     line: '//', block: ['/*', '*/'], extra: [{ re: String.raw`<\?php|\?>`, k: 'kw' }, { re: String.raw`\$[A-Za-z_]\w*`, k: 'type' }],
     kw: 'function class public private protected static return if else elseif foreach as while do switch case break continue echo print new try catch finally throw use namespace extends implements interface array isset unset empty true false null fn match abstract final const',
-    types: 'string int float bool array object callable iterable self parent void mixed',
+    types: 'string int float bool array object callable iterable self parent void mixed strlen str_replace explode implode count array_push json_encode json_decode preg_match sprintf printf',
   },
   ruby: {
     label: 'Ruby',
     c: { bg: '#200f18', bar: '#301723', fg: '#f7dfe8', com: '#8f6b7a', kw: '#f43f5e', str: '#86efac', num: '#fbbf24', fn: '#f0abfc', type: '#fda4af', accent: '#f43f5e' },
     line: '#', extra: [{ re: String.raw`@@?[A-Za-z_]\w*|\$[A-Za-z_]\w*`, k: 'type' }],
     kw: 'def end class module if elsif else unless while until for in do return yield begin rescue ensure raise puts require true false nil self super then when case',
-    types: 'attr_accessor attr_reader attr_writer String Integer Float Array Hash Symbol puts print length',
+    types: 'attr_accessor attr_reader attr_writer String Integer Float Array Hash Symbol puts print length each map select reject inject',
   },
   swift: {
     label: 'Swift',
     c: { bg: '#22120d', bar: '#321b13', fg: '#fbe6dc', com: '#9a7562', kw: '#fb923c', str: '#a3e635', num: '#fbbf24', fn: '#f472b6', type: '#fdba74', accent: '#f97316' },
     line: '//', block: ['/*', '*/'],
     kw: 'import func var let class struct enum protocol extension return if else guard for while repeat switch case default break continue in as is try catch throw throws do defer public private fileprivate internal static final override init deinit true false nil self Self weak lazy async await',
-    types: 'String Int Double Float Bool Array Dictionary Set Optional Void URL Date print',
+    types: 'String Int Double Float Bool Array Dictionary Set Optional Void URL Date print guard',
   },
   kotlin: {
     label: 'Kotlin',
     c: { bg: '#13122b', bar: '#1d1b40', fg: '#e4e2ff', com: '#74719c', kw: '#a78bfa', str: '#6ee7b7', num: '#fbbf24', fn: '#38bdf8', type: '#f0abfc', accent: '#a78bfa' },
     line: '//', block: ['/*', '*/'],
     kw: 'fun val var class object interface data sealed enum return if else when for while do break continue in is as try catch finally throw import package public private protected internal open override companion suspend lazy true false null this super',
-    types: 'String Int Long Double Float Boolean List MutableList Map Set Array Any Unit Pair Triple println',
+    types: 'String Int Long Double Float Boolean List MutableList Map Set Array Any Unit Pair Triple println print',
   },
   bash: {
     label: 'Bash',
@@ -240,7 +240,10 @@ function tokenize(code, L) {
       else {
         let j = re.lastIndex;
         while (j < code.length && (code[j] === ' ' || code[j] === '\t')) j += 1;
-        key = code[j] === '(' ? 'fn' : 'fg';
+        let p = start - 1;
+        while (p >= 0 && (code[p] === ' ' || code[p] === '\t')) p -= 1;
+        // Calls like print( and methods like list.push get the function colour.
+        key = code[j] === '(' || code[p] === '.' ? 'fn' : 'fg';
       }
     }
     tokens.push({ t: text, c: L.c[key] || L.c.fg });

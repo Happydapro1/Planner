@@ -8,7 +8,7 @@ import { createRoom } from './realtime.js?v=1';
 import {
   highlightLines, measureCode, paletteOf, langLabel, LANG_LIST,
   CODE_SIZE, CODE_LINE, CODE_PAD, CODE_HEAD, CODE_FONT,
-} from './highlight.js?v=1';
+} from './highlight.js?v=2';
 import { openPdfDocument, parsePageRange, renderPdfPage } from './pdf.js?v=1';
 
 const PAPER = '#f6f7fb';
@@ -121,7 +121,7 @@ export function mountBoard(hostEl, { page, onExit }) {
 
   let objects = [];
   const tomb = new Map();
-  let selectedId = '';
+  const selectedIds = new Set();
   let tool = 'select';
   let lastShape = 'rect';
   let color = COLORS[0];
@@ -248,7 +248,7 @@ export function mountBoard(hostEl, { page, onExit }) {
         obj.h = clamp(n(obj.h, 180), 60, 1600);
         obj.text = String(obj.text ?? '').slice(0, 20000);
       } else if (obj.t === 'code') {
-        obj.w = clamp(n(obj.w, 320), 160, 1080);
+        obj.w = clamp(n(obj.w, 320), 160, 2400);
         obj.h = clamp(n(obj.h, 120), 60, 4000);
         obj.lang = LANG_LIST.some((l) => l.id === obj.lang) ? obj.lang : 'javascript';
         obj.code = String(obj.code ?? '').slice(0, 40000);
@@ -257,6 +257,11 @@ export function mountBoard(hostEl, { page, onExit }) {
         obj.h = clamp(n(obj.h, 240), 20, 4000);
         obj.asset = typeof obj.asset === 'string' ? obj.asset.slice(0, 80) : '';
         if (obj.label != null) obj.label = String(obj.label).slice(0, 60);
+        if (obj.chain != null) obj.chain = String(obj.chain).slice(0, 80);
+        obj.ci = clamp(n(obj.ci, 0), 0, 999);
+        obj.cn = clamp(n(obj.cn, 0), 0, 999);
+        if (obj.frame) obj.frame = true;
+        else delete obj.frame;
       } else {
         obj.w = n(obj.w);
         obj.h = n(obj.h);
@@ -438,6 +443,21 @@ export function mountBoard(hostEl, { page, onExit }) {
 
   function objById(id) {
     return objects.find((o) => o.id === id) || null;
+  }
+
+  function selectedObjects() {
+    return objects.filter((o) => selectedIds.has(o.id));
+  }
+
+  function selectOnly(id) {
+    selectedIds.clear();
+    if (id) selectedIds.add(id);
+  }
+
+  function pruneSelection() {
+    for (const id of Array.from(selectedIds)) {
+      if (!objects.some((o) => o.id === id)) selectedIds.delete(id);
+    }
   }
 
   function canResize(o) {
@@ -730,6 +750,13 @@ export function mountBoard(hostEl, { page, onExit }) {
       c.strokeStyle = 'rgba(15,23,42,0.10)';
       c.lineWidth = 1 / cam.zoom;
       c.strokeRect(o.x + 0.5, o.y + 0.5, o.w - 1, o.h - 1);
+      if (o.frame) {
+        const fw = frameWidth(o);
+        c.strokeStyle = '#1e293b';
+        c.lineWidth = fw;
+        c.lineJoin = 'miter';
+        c.strokeRect(o.x - fw / 2, o.y - fw / 2, o.w + fw, o.h + fw);
+      }
     } else {
       const failed = a && a.status === 'err';
       c.fillStyle = failed ? '#fee2e2' : '#e2e8f0';
@@ -744,6 +771,51 @@ export function mountBoard(hostEl, { page, onExit }) {
     }
   }
 
+  function frameWidth(o) {
+    return Math.max(3, Math.min(16, Math.round(Math.max(80, Number(o.w) || 320) * 0.022)));
+  }
+
+  /** Thick side rails that link the frames of imported PDF pages into a chain. */
+  function drawChainRails(c, list) {
+    const groups = new Map();
+    for (const o of list || objects) {
+      if (o.t !== 'img' || !o.chain) continue;
+      let arr = groups.get(o.chain);
+      if (!arr) {
+        arr = [];
+        groups.set(o.chain, arr);
+      }
+      arr.push(o);
+    }
+    c.save();
+    c.strokeStyle = '#1e293b';
+    c.lineCap = 'butt';
+    for (const arr of groups.values()) {
+      if (arr.length < 2) continue;
+      arr.sort((a, b) => (Number(a.ci) || 0) - (Number(b.ci) || 0));
+      for (let i = 0; i < arr.length - 1; i += 1) {
+        const a = arr[i];
+        const b = arr[i + 1];
+        const fa = frameWidth(a);
+        const fb = frameWidth(b);
+        c.lineWidth = Math.max(fa, fb) * 0.8;
+        const aMid = a.y + a.h / 2;
+        const bMid = b.y + b.h / 2;
+        const aY = bMid >= aMid ? a.y + a.h + fa / 2 : a.y - fa / 2;
+        const bY = bMid >= aMid ? b.y - fb / 2 : b.y + b.h + fb / 2;
+        c.beginPath();
+        c.moveTo(a.x - fa / 2, aY);
+        c.lineTo(b.x - fb / 2, bY);
+        c.stroke();
+        c.beginPath();
+        c.moveTo(a.x + a.w + fa / 2, aY);
+        c.lineTo(b.x + b.w + fb / 2, bY);
+        c.stroke();
+      }
+    }
+    c.restore();
+  }
+
   function drawObject(c, o) {
     if (!o) return;
     if (o.t === 'stroke') drawStroke(c, o);
@@ -754,7 +826,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     else drawShape(c, o);
   }
 
-  function drawSelection(c, o) {
+  function drawSelection(c, o, withHandle) {
     const b = bboxOf(o);
     if (!b) return;
     const pad = 6 / cam.zoom;
@@ -765,13 +837,28 @@ export function mountBoard(hostEl, { page, onExit }) {
     rr(c, b.x - pad, b.y - pad, b.w + pad * 2, b.h + pad * 2, 6 / cam.zoom);
     c.stroke();
     c.setLineDash([]);
-    if (canResize(o)) {
+    if (withHandle && canResize(o)) {
       const hs = 9 / cam.zoom;
       c.fillStyle = '#ffffff';
       c.lineWidth = 1.6 / cam.zoom;
       c.fillRect(b.x + b.w + pad - hs / 2, b.y + b.h + pad - hs / 2, hs, hs);
       c.strokeRect(b.x + b.w + pad - hs / 2, b.y + b.h + pad - hs / 2, hs, hs);
     }
+    c.restore();
+  }
+
+  function drawMarquee(c, it) {
+    const x = Math.min(it.start.x, it.cur.x);
+    const y = Math.min(it.start.y, it.cur.y);
+    const w = Math.abs(it.cur.x - it.start.x);
+    const h = Math.abs(it.cur.y - it.start.y);
+    c.save();
+    c.fillStyle = 'rgba(99,102,241,0.10)';
+    c.fillRect(x, y, w, h);
+    c.strokeStyle = '#6366f1';
+    c.lineWidth = 1.2 / cam.zoom;
+    c.setLineDash([5 / cam.zoom, 4 / cam.zoom]);
+    c.strokeRect(x, y, w, h);
     c.restore();
   }
 
@@ -827,13 +914,15 @@ export function mountBoard(hostEl, { page, onExit }) {
     ctx.fillRect(0, 0, W, H);
     drawDots();
     ctx.setTransform(DPR * cam.zoom, 0, 0, DPR * cam.zoom, -cam.x * cam.zoom * DPR, -cam.y * cam.zoom * DPR);
+    drawChainRails(ctx, objects);
     for (const o of objects) drawObject(ctx, o);
     for (const o of liveObjs.values()) drawObject(ctx, o);
     if (tempShape) drawObject(ctx, tempShape);
     if (interaction && interaction.type === 'draw' && interaction.obj) drawObject(ctx, interaction.obj);
-    if (selectedId) {
-      const sel = objById(selectedId);
-      if (sel) drawSelection(ctx, sel);
+    if (interaction && interaction.type === 'marquee') drawMarquee(ctx, interaction);
+    for (const id of selectedIds) {
+      const sel = objById(id);
+      if (sel) drawSelection(ctx, sel, selectedIds.size === 1);
     }
     updateCursors();
     if (zoomValEl) zoomValEl.textContent = `${Math.round(cam.zoom * 100)}%`;
@@ -969,7 +1058,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     const dead = new Set(ids);
     objects = objects.filter((o) => !dead.has(o.id));
     for (const id of ids) tomb.set(id, Math.max(tomb.get(id) || 0, m));
-    if (selectedId && dead.has(selectedId)) selectedId = '';
+    for (const id of ids) selectedIds.delete(id);
     if (broadcast) broadcastOp({ k: 'del', ids, m });
     requestDraw();
   }
@@ -1036,7 +1125,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       }
     }
     if (dead.length) removeIds(dead, now, true);
-    if (selectedId && !objects.some((o) => o.id === selectedId)) selectedId = '';
+    pruneSelection();
     scheduleSave();
     requestDraw();
   }
@@ -1086,7 +1175,7 @@ export function mountBoard(hostEl, { page, onExit }) {
         if (idx >= 0 && (Number(objects[idx].m) || 0) <= m) objects.splice(idx, 1);
         tomb.set(id, Math.max(tomb.get(id) || 0, m));
         liveObjs.delete(id);
-        if (selectedId === id) selectedId = '';
+        selectedIds.delete(id);
       }
       changed = true;
     }
@@ -1754,7 +1843,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     setLocalObject(obj);
     broadcastOp({ k: 'put', o: obj });
     scheduleSave();
-    selectedId = obj.id;
+    selectOnly(obj.id);
     requestDraw();
   }
 
@@ -1762,32 +1851,48 @@ export function mountBoard(hostEl, { page, onExit }) {
 
   function startSelect(w, e) {
     const sp = localPos(e);
-    const sel = selectedId ? objById(selectedId) : null;
-    if (sel && canResize(sel)) {
-      const b = bboxOf(sel);
-      if (b) {
-        const pad = 6 / cam.zoom;
-        const hx = (b.x + b.w + pad - cam.x) * cam.zoom;
-        const hy = (b.y + b.h + pad - cam.y) * cam.zoom;
-        if (Math.hypot(sp.sx - hx, sp.sy - hy) <= 13) {
-          interaction = {
-            type: 'resize', obj: sel, start: w, origW: sel.w, origH: sel.h, origX: sel.x, origY: sel.y,
-            preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
-          };
-          return;
+    if (selectedIds.size === 1) {
+      const sel = objById(Array.from(selectedIds)[0]);
+      if (sel && canResize(sel)) {
+        const b = bboxOf(sel);
+        if (b) {
+          const pad = 6 / cam.zoom;
+          const hx = (b.x + b.w + pad - cam.x) * cam.zoom;
+          const hy = (b.y + b.h + pad - cam.y) * cam.zoom;
+          if (Math.hypot(sp.sx - hx, sp.sy - hy) <= 13) {
+            interaction = {
+              type: 'resize', obj: sel, start: w, origW: sel.w, origH: sel.h, origX: sel.x, origY: sel.y,
+              preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
+            };
+            return;
+          }
         }
       }
     }
     const hit = hitTest(w.x, w.y);
     if (!hit) {
-      selectedId = '';
+      if (!e.shiftKey) selectedIds.clear();
+      interaction = {
+        type: 'marquee', start: w, cur: w, additive: !!e.shiftKey,
+        pointerId: e.pointerId,
+      };
       requestDraw();
       return;
     }
-    selectedId = hit.id;
-    const pts = hit.t === 'stroke' ? hit.pts.map((p) => [p[0], p[1], p[2]]) : null;
+    if (e.shiftKey) {
+      if (selectedIds.has(hit.id)) selectedIds.delete(hit.id);
+      else selectedIds.add(hit.id);
+      requestDraw();
+      return;
+    }
+    if (!selectedIds.has(hit.id)) selectOnly(hit.id);
+    const items = selectedObjects().map((o) => ({
+      obj: o,
+      orig: { x: o.x, y: o.y, pts: o.t === 'stroke' ? o.pts.map((p) => [p[0], p[1], p[2]]) : null },
+    }));
+    if (!items.length) return;
     interaction = {
-      type: 'drag', obj: hit, start: w, orig: { x: hit.x, y: hit.y, pts },
+      type: 'drag', items, start: w,
       preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
     };
     requestDraw();
@@ -1795,22 +1900,24 @@ export function mountBoard(hostEl, { page, onExit }) {
 
   function moveDrag(w) {
     const it = interaction;
-    const o = it.obj;
     const dx = w.x - it.start.x;
     const dy = w.y - it.start.y;
     if (!it.moved) {
       if (Math.hypot(dx * cam.zoom, dy * cam.zoom) < 2) return;
       it.moved = true;
     }
-    o.m = Date.now();
-    if (o.t === 'stroke') {
-      o.pts = it.orig.pts.map((p) => [round2(p[0] + dx), round2(p[1] + dy), p[2]]);
-    } else {
-      o.x = round2(it.orig.x + dx);
-      o.y = round2(it.orig.y + dy);
+    const now = Date.now();
+    for (const { obj: o, orig } of it.items) {
+      o.m = now;
+      if (o.t === 'stroke') {
+        o.pts = orig.pts.map((p) => [round2(p[0] + dx), round2(p[1] + dy), p[2]]);
+      } else {
+        o.x = round2(orig.x + dx);
+        o.y = round2(orig.y + dy);
+      }
+      throttlePut(o);
     }
     requestDraw();
-    throttlePut(o);
   }
 
   function moveResize(w) {
@@ -1832,8 +1939,8 @@ export function mountBoard(hostEl, { page, onExit }) {
       o.w = clamp(Math.round(it.origW + dx), 60, 3200);
       o.h = Math.max(40, Math.round(o.w * (it.origH / it.origW)));
     } else if (o.t === 'code') {
-      o.w = clamp(Math.round(it.origW + dx), 220, 1080);
-      o.h = measureCode(o.code || '', o.lang).height;
+      o.w = clamp(Math.round(it.origW + dx), 220, 2400);
+      o.h = clamp(Math.round(it.origH + dy), 100, 4000);
     }
     requestDraw();
     throttlePut(o);
@@ -1841,12 +1948,32 @@ export function mountBoard(hostEl, { page, onExit }) {
 
   function finishMove(it) {
     if (!it.moved) return;
-    const o = it.obj;
-    o.m = Date.now();
-    setLocalObject(o);
+    const now = Date.now();
+    const items = it.items || [{ obj: it.obj }];
+    for (const { obj: o } of items) {
+      o.m = now;
+      setLocalObject(o);
+      broadcastOp({ k: 'put', o });
+    }
     remember(it.preSnap);
-    broadcastOp({ k: 'put', o });
     scheduleSave();
+  }
+
+  function finishMarquee(it) {
+    const x1 = Math.min(it.start.x, it.cur.x);
+    const y1 = Math.min(it.start.y, it.cur.y);
+    const x2 = Math.max(it.start.x, it.cur.x);
+    const y2 = Math.max(it.start.y, it.cur.y);
+    const big = (x2 - x1) * cam.zoom >= 3 || (y2 - y1) * cam.zoom >= 3;
+    if (!it.additive) selectedIds.clear();
+    if (big) {
+      for (const o of objects) {
+        const b = bboxOf(o);
+        if (!b) continue;
+        if (b.x + b.w >= x1 && b.x <= x2 && b.y + b.h >= y1 && b.y <= y2) selectedIds.add(o.id);
+      }
+    }
+    requestDraw();
   }
 
   /* -------------------------------------------------- canvas pointer events */
@@ -1953,6 +2080,9 @@ export function mountBoard(hostEl, { page, onExit }) {
       moveDrag(w);
     } else if (interaction.type === 'resize') {
       moveResize(w);
+    } else if (interaction.type === 'marquee') {
+      interaction.cur = w;
+      requestDraw();
     }
   });
 
@@ -1975,7 +2105,8 @@ export function mountBoard(hostEl, { page, onExit }) {
         remember(it.preSnap);
         scheduleSave();
       }
-    } else if (it.type === 'drag' || it.type === 'resize') finishMove(it);
+    } else if (it.type === 'marquee') finishMarquee(it);
+    else if (it.type === 'drag' || it.type === 'resize') finishMove(it);
     requestDraw();
   }
   canvas.addEventListener('pointerup', endPointer);
@@ -1995,12 +2126,25 @@ export function mountBoard(hostEl, { page, onExit }) {
     }
   }, { passive: false });
 
+  // Safari trackpad pinch: zoom the board only while the pointer is over the canvas.
+  let gestureBase = 0;
+  canvas.addEventListener('gesturestart', (e) => {
+    e.preventDefault();
+    gestureBase = cam.zoom;
+  });
+  canvas.addEventListener('gesturechange', (e) => {
+    e.preventDefault();
+    if (!gestureBase || !e.scale) return;
+    const lp = localPos(e);
+    zoomAt(lp.sx, lp.sy, clamp(gestureBase * e.scale, 0.1, 6) / cam.zoom);
+  });
+
   canvas.addEventListener('dblclick', (e) => {
     if (editing || tool !== 'select') return;
     const w = pointerWorld(e);
     const hit = hitTest(w.x, w.y);
     if (hit && (hit.t === 'text' || hit.t === 'note' || hit.t === 'code')) {
-      selectedId = hit.id;
+      selectOnly(hit.id);
       openEditor(hit, {});
     } else if (!hit) {
       createTextAt(w);
@@ -2032,7 +2176,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       text: '', color, size: TEXT_SIZES[sizeIdx], m: Date.now(),
     };
     setLocalObject(obj);
-    selectedId = obj.id;
+    selectOnly(obj.id);
     requestDraw();
     openEditor(obj, { isNew: true, preSnap });
   }
@@ -2044,7 +2188,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       text: '', color: noteColor, m: Date.now(),
     };
     setLocalObject(obj);
-    selectedId = obj.id;
+    selectOnly(obj.id);
     requestDraw();
     setTool('select');
     openEditor(obj, { isNew: true, preSnap });
@@ -2059,8 +2203,9 @@ export function mountBoard(hostEl, { page, onExit }) {
       lang, code: '', m: Date.now(),
     };
     setLocalObject(obj);
-    selectedId = obj.id;
+    selectOnly(obj.id);
     requestDraw();
+    setTool('select');
     openEditor(obj, { isNew: true, preSnap });
   }
 
@@ -2073,6 +2218,8 @@ export function mountBoard(hostEl, { page, onExit }) {
     wrap.style.transform = `scale(${cam.zoom})`;
     wrap.style.transformOrigin = '0 0';
     let inputEl = null;
+    let codeRender = null;
+    let codeGrow = null;
     if (obj.t === 'text') {
       wrap.style.left = `${(obj.x - cam.x) * cam.zoom}px`;
       wrap.style.top = `${(obj.y - cam.y) * cam.zoom}px`;
@@ -2092,11 +2239,38 @@ export function mountBoard(hostEl, { page, onExit }) {
       wrap.style.top = `${(obj.y - cam.y) * cam.zoom}px`;
       wrap.innerHTML = `<div class="wb-edit-code" style="width:${obj.w}px;height:${obj.h}px">
         <div class="wb-edit-code-head"><select data-code-lang aria-label="Code language">${LANG_LIST.map((l) => `<option value="${l.id}"${l.id === obj.lang ? ' selected' : ''}>${esc(l.label)}</option>`).join('')}</select><span>Esc or click outside to finish</span></div>
-        <textarea class="wb-edit-code-text" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Code" style="background:${pal.bg};color:${pal.fg}"></textarea>
+        <div class="wb-edit-code-body" data-code-body style="background:${pal.bg}">
+          <pre class="wb-edit-code-hl" data-code-hl aria-hidden="true" style="color:${pal.fg}"></pre>
+          <textarea class="wb-edit-code-text" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Code" style="caret-color:${pal.fg}"></textarea>
+        </div>
       </div>`;
       inputEl = wrap.querySelector('textarea');
       inputEl.value = obj.code || '';
       const langSel = wrap.querySelector('[data-code-lang]');
+      const hlEl = wrap.querySelector('[data-code-hl]');
+      const bodyEl = wrap.querySelector('[data-code-body]');
+      const syncScroll = () => {
+        hlEl.style.transform = `translate(${-inputEl.scrollLeft}px, ${-inputEl.scrollTop}px)`;
+      };
+      const renderHl = () => {
+        const lines = highlightLines(inputEl.value, obj.lang);
+        hlEl.innerHTML = `${lines.map((line) => line.map((tok) => `<span style="color:${tok.c}">${esc(tok.t)}</span>`).join('')).join('\n')}\n`;
+        syncScroll();
+      };
+      const growCode = () => {
+        const m = measureCode(obj.code || '', obj.lang);
+        obj.w = Math.max(Number(obj.w) || 240, m.width);
+        obj.h = Math.max(Number(obj.h) || 120, m.height);
+        const box = wrap.querySelector('.wb-edit-code');
+        if (box) {
+          box.style.width = `${obj.w}px`;
+          box.style.height = `${obj.h}px`;
+        }
+      };
+      codeRender = renderHl;
+      codeGrow = growCode;
+      inputEl.addEventListener('scroll', syncScroll);
+      renderHl();
       langSel.addEventListener('change', () => {
         obj.lang = langSel.value;
         lastLang = obj.lang;
@@ -2106,16 +2280,11 @@ export function mountBoard(hostEl, { page, onExit }) {
           /* ignore */
         }
         const np = paletteOf(obj.lang);
-        inputEl.style.background = np.bg;
-        inputEl.style.color = np.fg;
-        const m = measureCode(obj.code || '', obj.lang);
-        obj.w = m.width;
-        obj.h = m.height;
-        const box = wrap.querySelector('.wb-edit-code');
-        if (box) {
-          box.style.width = `${obj.w}px`;
-          box.style.height = `${obj.h}px`;
-        }
+        bodyEl.style.background = np.bg;
+        hlEl.style.color = np.fg;
+        inputEl.style.caretColor = np.fg;
+        growCode();
+        renderHl();
         afterEdit(obj);
         inputEl.focus();
       });
@@ -2129,14 +2298,8 @@ export function mountBoard(hostEl, { page, onExit }) {
       editing.changed = true;
       if (obj.t === 'code') {
         obj.code = inputEl.value;
-        const m = measureCode(obj.code || '', obj.lang);
-        obj.w = m.width;
-        obj.h = m.height;
-        const box = wrap.querySelector('.wb-edit-code');
-        if (box) {
-          box.style.width = `${obj.w}px`;
-          box.style.height = `${obj.h}px`;
-        }
+        if (codeGrow) codeGrow();
+        if (codeRender) codeRender();
       } else {
         obj.text = inputEl.value;
         if (obj.t === 'text') autoGrow(inputEl);
@@ -2199,34 +2362,47 @@ export function mountBoard(hostEl, { page, onExit }) {
       broadcastOp({ k: 'put', o });
       scheduleSave();
     }
-    selectedId = objById(o.id) ? o.id : '';
+    if (objById(o.id)) selectedIds.add(o.id);
+    else selectedIds.delete(o.id);
     requestDraw();
   }
 
   function deleteSelected() {
-    if (!selectedId) return;
-    const id = selectedId;
+    if (!selectedIds.size) return;
+    const ids = Array.from(selectedIds);
     pushHistory();
-    removeIds([id], Date.now(), true);
+    removeIds(ids, Date.now(), true);
     scheduleSave();
   }
 
   function duplicateSelected() {
-    const sel = selectedId ? objById(selectedId) : null;
-    if (!sel) return;
-    const copy = JSON.parse(JSON.stringify(sel));
-    copy.id = uid('cp');
-    copy.m = Date.now();
-    if (copy.t === 'stroke') {
-      copy.pts = copy.pts.map((p) => [round2(p[0] + 24), round2(p[1] + 24), p[2]]);
-    } else {
-      copy.x = round2(copy.x + 24);
-      copy.y = round2(copy.y + 24);
-    }
+    const list = selectedObjects();
+    if (!list.length) return;
     pushHistory();
-    setLocalObject(copy);
-    broadcastOp({ k: 'put', o: copy });
-    selectedId = copy.id;
+    const chainMap = new Map();
+    const fresh = [];
+    for (const sel of list) {
+      const copy = JSON.parse(JSON.stringify(sel));
+      copy.id = uid('cp');
+      copy.m = Date.now();
+      if (copy.chain) {
+        if (!chainMap.has(sel.chain)) chainMap.set(sel.chain, uid('ch'));
+        copy.chain = chainMap.get(sel.chain);
+      }
+      if (copy.t === 'stroke') {
+        copy.pts = copy.pts.map((p) => [round2(p[0] + 24), round2(p[1] + 24), p[2]]);
+      } else {
+        copy.x = round2(copy.x + 24);
+        copy.y = round2(copy.y + 24);
+      }
+      fresh.push(copy);
+    }
+    selectedIds.clear();
+    for (const copy of fresh) {
+      setLocalObject(copy);
+      broadcastOp({ k: 'put', o: copy });
+      selectedIds.add(copy.id);
+    }
     scheduleSave();
     requestDraw();
   }
@@ -2282,7 +2458,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       const jitter = (objects.length % 5) * 22;
       const obj = makeImgObject(assetId, dataUrl, w, h, '', vp.x - 240 + jitter, vp.y - 160 + jitter);
       commitNewObjects([obj]);
-      selectedId = obj.id;
+      selectOnly(obj.id);
       setTool('select');
       toast('Image added', { type: 'success' });
     } catch (err) {
@@ -2308,7 +2484,13 @@ export function mountBoard(hostEl, { page, onExit }) {
       subtitle: 'Add PDF pages to this board as images.',
       size: 'sm',
       body: `<div class="wb-pdf-form">
-        <label class="field"><span class="field-label">PDF file</span><input class="input" type="file" accept="application/pdf,.pdf" data-pdf-file></label>
+        <div class="field"><span class="field-label">PDF file</span>
+          <label class="wb-pdf-pick" data-pdf-pick>
+            <input type="file" accept="application/pdf,.pdf" data-pdf-file hidden>
+            <span class="wb-pdf-pick-btn">${icon('upload')} Choose PDF file</span>
+            <span class="wb-pdf-pick-name" data-pdf-name>or drop a PDF here</span>
+          </label>
+        </div>
         <div class="wb-pdf-info" data-pdf-info>Choose a PDF file to see how many pages it has.</div>
         <label class="field" data-pdf-range hidden><span class="field-label">Pages</span>
           <input class="input" type="text" data-pdf-pages placeholder="All pages (or type 1-3, 5)" autocomplete="off"></label>
@@ -2325,6 +2507,8 @@ export function mountBoard(hostEl, { page, onExit }) {
       },
     });
     const fileEl = modal.el.querySelector('[data-pdf-file]');
+    const pickEl = modal.el.querySelector('[data-pdf-pick]');
+    const nameEl = modal.el.querySelector('[data-pdf-name]');
     const infoEl = modal.el.querySelector('[data-pdf-info]');
     const rangeEl = modal.el.querySelector('[data-pdf-range]');
     const pagesEl = modal.el.querySelector('[data-pdf-pages]');
@@ -2339,6 +2523,10 @@ export function mountBoard(hostEl, { page, onExit }) {
 
     async function pick(f) {
       if (!f || busy) return;
+      if (nameEl) {
+        nameEl.textContent = f.name || 'PDF file';
+        nameEl.classList.add('has-file');
+      }
       showError('');
       rangeEl.hidden = true;
       goBtn.disabled = true;
@@ -2364,6 +2552,17 @@ export function mountBoard(hostEl, { page, onExit }) {
     }
 
     fileEl.addEventListener('change', () => pick(fileEl.files && fileEl.files[0]));
+    pickEl.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      pickEl.classList.add('is-over');
+    });
+    pickEl.addEventListener('dragleave', () => pickEl.classList.remove('is-over'));
+    pickEl.addEventListener('drop', (e) => {
+      e.preventDefault();
+      pickEl.classList.remove('is-over');
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) pick(f);
+    });
     goBtn.addEventListener('click', async () => {
       if (!doc || busy) return;
       let pages;
@@ -2383,17 +2582,22 @@ export function mountBoard(hostEl, { page, onExit }) {
       const startX = cam.x + 110;
       let y = cam.y + 90;
       const created = [];
+      const chainId = uid('ch');
       try {
         for (let i = 0; i < pages.length; i += 1) {
           infoEl.textContent = `Rendering page ${i + 1} of ${pages.length}…`;
           const p = await renderPdfPage(doc, pages[i]);
           const assetId = await api.uploadAsset(pageId, 'image/jpeg', p.dataUrl);
           const obj = makeImgObject(assetId, p.dataUrl, p.pixelWidth, p.pixelHeight, `Page ${pages[i]}`, startX, y);
+          obj.chain = chainId;
+          obj.ci = i;
+          obj.cn = pages.length;
+          obj.frame = true;
           created.push(obj);
           y += obj.h + 48;
         }
         commitNewObjects(created);
-        selectedId = '';
+        selectedIds.clear();
         toast(`Imported ${created.length} ${created.length === 1 ? 'page' : 'pages'}`, { type: 'success' });
         modal.close();
         fitBounds(created);
@@ -2534,6 +2738,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       c.fillStyle = PAPER;
       c.fillRect(0, 0, cv.width, cv.height);
       c.setTransform(s, 0, 0, s, (pad - minX) * s, (pad - minY) * s);
+      drawChainRails(c, objects);
       for (const o of objects) drawObject(c, o);
       const blob = await new Promise((resolve) => cv.toBlob((b) => resolve(b), 'image/png'));
       if (!blob) throw new Error('Could not make the image.');
@@ -2625,15 +2830,15 @@ export function mountBoard(hostEl, { page, onExit }) {
     }
     if (meta || e.altKey) return;
     if (e.key === 'Delete' || e.key === 'Backspace') {
-      if (selectedId) {
+      if (selectedIds.size) {
         e.preventDefault();
         deleteSelected();
       }
       return;
     }
     if (e.key === 'Escape') {
-      if (selectedId) {
-        selectedId = '';
+      if (selectedIds.size) {
+        selectedIds.clear();
         requestDraw();
       }
       closeMenu();

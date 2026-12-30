@@ -19,6 +19,8 @@ const HL_SIZES = [14, 24, 36, 52];
 const TEXT_SIZES = [16, 22, 30, 44];
 const SHAPE_SIZES = [2, 4, 8, 14];
 const ERASER_SIZES = [10, 18, 30, 46];
+const ZOOM_STEP = 1.35;
+const WHEEL_ZOOM = 0.005;
 const OBJECT_TYPES = new Set(['stroke', 'text', 'note', 'rect', 'ellipse', 'triangle', 'diamond', 'pentagon', 'hexagon', 'star', 'line', 'arrow', 'doubleArrow', 'code', 'img']);
 const CLOSED_SHAPES = new Set(['rect', 'ellipse', 'triangle', 'diamond', 'pentagon', 'hexagon', 'star']);
 const SHAPES = [
@@ -224,6 +226,13 @@ export function mountBoard(hostEl, { page, onExit }) {
   const parsedData = sanitizeData(page.data);
   objects = parsedData.out;
   for (const [id, m] of parsedData.tombMap) tomb.set(id, m);
+  let chainsNeedSave = false;
+  {
+    const chains = new Set(objects.filter((o) => o.t === 'img' && o.chain).map((o) => o.chain));
+    for (const cid of chains) {
+      if (layoutChain(objects.filter((o) => o.t === 'img' && o.chain === cid))) chainsNeedSave = true;
+    }
+  }
 
   function sanitizeObject(o, m) {
     const n = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
@@ -454,14 +463,27 @@ export function mountBoard(hostEl, { page, onExit }) {
     if (id) selectedIds.add(id);
   }
 
+  /** Every page of the same imported PDF chain, or just the object itself. */
+  function chainMembers(o) {
+    if (!o || o.t !== 'img' || !o.chain) return [o];
+    const arr = objects.filter((x) => x.t === 'img' && x.chain === o.chain);
+    return arr.length ? arr : [o];
+  }
+
   function pruneSelection() {
     for (const id of Array.from(selectedIds)) {
       if (!objects.some((o) => o.id === id)) selectedIds.delete(id);
     }
+    for (const o of objects) {
+      if (!selectedIds.has(o.id) || o.t !== 'img' || !o.chain) continue;
+      for (const g of chainMembers(o)) selectedIds.add(g.id);
+    }
   }
 
   function canResize(o) {
-    return !!o && (o.t === 'img' || o.t === 'note' || o.t === 'code' || o.t === 'text');
+    if (!o) return false;
+    if (o.t === 'img' && o.chain && chainMembers(o).length > 1) return false;
+    return o.t === 'img' || o.t === 'note' || o.t === 'code' || o.t === 'text';
   }
 
   function bboxOf(o) {
@@ -500,13 +522,16 @@ export function mountBoard(hostEl, { page, onExit }) {
     }
     const b = bboxOf(o);
     if (!b) return false;
-    const pad = radius + 2 / cam.zoom;
+    const edge = o.t === 'img' && o.chain ? frameWidth(o) / 2 : 0;
+    const pad = radius + 2 / cam.zoom + edge;
     return wx >= b.x - pad && wx <= b.x + b.w + pad && wy >= b.y - pad && wy <= b.y + b.h + pad;
   }
 
-  function hitTest(wx, wy, radius = 0) {
+  function hitTest(wx, wy, radius = 0, skip = null) {
     for (let i = objects.length - 1; i >= 0; i -= 1) {
-      if (hitObject(objects[i], wx, wy, radius)) return objects[i];
+      const o = objects[i];
+      if (skip && skip(o)) continue;
+      if (hitObject(o, wx, wy, radius)) return o;
     }
     return null;
   }
@@ -729,7 +754,8 @@ export function mountBoard(hostEl, { page, onExit }) {
   }
 
   function drawImg(c, o) {
-    if (o.label) {
+    const showLabel = o.label && !(o.chain && (Number(o.ci) || 0) > 0);
+    if (showLabel) {
       c.font = '600 11px ' + FONT_STACK;
       c.fillStyle = 'rgba(71,85,105,0.9)';
       c.textBaseline = 'bottom';
@@ -775,45 +801,28 @@ export function mountBoard(hostEl, { page, onExit }) {
     return Math.max(3, Math.min(16, Math.round(Math.max(80, Number(o.w) || 320) * 0.022)));
   }
 
-  /** Thick side rails that link the frames of imported PDF pages into a chain. */
-  function drawChainRails(c, list) {
-    const groups = new Map();
-    for (const o of list || objects) {
-      if (o.t !== 'img' || !o.chain) continue;
-      let arr = groups.get(o.chain);
-      if (!arr) {
-        arr = [];
-        groups.set(o.chain, arr);
-      }
-      arr.push(o);
+  /** Line up PDF pages in a chain: same x, same width, no gaps between pages. */
+  function layoutChain(list) {
+    const pages = (list || [])
+      .filter((o) => o && o.t === 'img' && o.chain)
+      .sort((a, b) => (Number(a.ci) || 0) - (Number(b.ci) || 0));
+    if (pages.length < 2) return false;
+    const widths = pages.map((p) => Number(p.w) || 0).filter((v) => v > 0);
+    const w = Math.round(widths.length ? Math.max(...widths) : 520);
+    const x = Math.round(Math.min(...pages.map((p) => Number(p.x) || 0)));
+    let y = Math.round(Math.min(...pages.map((p) => Number(p.y) || 0)));
+    let changed = false;
+    for (const p of pages) {
+      const ratio = (Number(p.w) || 1) / Math.max(1, Number(p.h) || 1);
+      const nh = Math.max(20, Math.round(w / ratio));
+      if (p.x !== x || p.y !== y || p.w !== w || p.h !== nh) changed = true;
+      p.x = x;
+      p.y = y;
+      p.w = w;
+      p.h = nh;
+      y += nh;
     }
-    c.save();
-    c.strokeStyle = '#1e293b';
-    c.lineCap = 'butt';
-    for (const arr of groups.values()) {
-      if (arr.length < 2) continue;
-      arr.sort((a, b) => (Number(a.ci) || 0) - (Number(b.ci) || 0));
-      for (let i = 0; i < arr.length - 1; i += 1) {
-        const a = arr[i];
-        const b = arr[i + 1];
-        const fa = frameWidth(a);
-        const fb = frameWidth(b);
-        c.lineWidth = Math.max(fa, fb) * 0.8;
-        const aMid = a.y + a.h / 2;
-        const bMid = b.y + b.h / 2;
-        const aY = bMid >= aMid ? a.y + a.h + fa / 2 : a.y - fa / 2;
-        const bY = bMid >= aMid ? b.y - fb / 2 : b.y + b.h + fb / 2;
-        c.beginPath();
-        c.moveTo(a.x - fa / 2, aY);
-        c.lineTo(b.x - fb / 2, bY);
-        c.stroke();
-        c.beginPath();
-        c.moveTo(a.x + a.w + fa / 2, aY);
-        c.lineTo(b.x + b.w + fb / 2, bY);
-        c.stroke();
-      }
-    }
-    c.restore();
+    return changed;
   }
 
   function drawObject(c, o) {
@@ -914,7 +923,6 @@ export function mountBoard(hostEl, { page, onExit }) {
     ctx.fillRect(0, 0, W, H);
     drawDots();
     ctx.setTransform(DPR * cam.zoom, 0, 0, DPR * cam.zoom, -cam.x * cam.zoom * DPR, -cam.y * cam.zoom * DPR);
-    drawChainRails(ctx, objects);
     for (const o of objects) drawObject(ctx, o);
     for (const o of liveObjs.values()) drawObject(ctx, o);
     if (tempShape) drawObject(ctx, tempShape);
@@ -1796,8 +1804,9 @@ export function mountBoard(hostEl, { page, onExit }) {
     const it = interaction;
     if (!it || it.type !== 'erase') return;
     const radius = ERASER_SIZES[sizeIdx] / 2 + 2;
+    const isPdfPage = (o) => o.t === 'img' && (o.chain || o.frame);
     for (let guard = 0; guard < 30; guard += 1) {
-      const hit = hitTest(w.x, w.y, radius);
+      const hit = hitTest(w.x, w.y, radius, isPdfPage);
       if (!hit) break;
       if (!it.erased.includes(hit.id)) it.erased.push(hit.id);
       removeIds([hit.id], Date.now(), true);
@@ -1880,12 +1889,21 @@ export function mountBoard(hostEl, { page, onExit }) {
       return;
     }
     if (e.shiftKey) {
-      if (selectedIds.has(hit.id)) selectedIds.delete(hit.id);
-      else selectedIds.add(hit.id);
+      const group = chainMembers(hit);
+      const drop = group.every((g) => selectedIds.has(g.id));
+      for (const g of group) {
+        if (drop) selectedIds.delete(g.id);
+        else selectedIds.add(g.id);
+      }
       requestDraw();
       return;
     }
-    if (!selectedIds.has(hit.id)) selectOnly(hit.id);
+    const group = chainMembers(hit);
+    const wholeGroup = group.every((g) => selectedIds.has(g.id));
+    if (!wholeGroup) {
+      selectedIds.clear();
+      for (const g of group) selectedIds.add(g.id);
+    }
     const items = selectedObjects().map((o) => ({
       obj: o,
       orig: { x: o.x, y: o.y, pts: o.t === 'stroke' ? o.pts.map((p) => [p[0], p[1], p[2]]) : null },
@@ -1970,7 +1988,9 @@ export function mountBoard(hostEl, { page, onExit }) {
       for (const o of objects) {
         const b = bboxOf(o);
         if (!b) continue;
-        if (b.x + b.w >= x1 && b.x <= x2 && b.y + b.h >= y1 && b.y <= y2) selectedIds.add(o.id);
+        if (b.x + b.w >= x1 && b.x <= x2 && b.y + b.h >= y1 && b.y <= y2) {
+          for (const g of chainMembers(o)) selectedIds.add(g.id);
+        }
       }
     }
     requestDraw();
@@ -2117,7 +2137,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     if (editing) closeEditor();
     const lp = localPos(e);
     if (e.ctrlKey || e.metaKey) {
-      zoomAt(lp.sx, lp.sy, Math.exp(-e.deltaY * 0.0022));
+      zoomAt(lp.sx, lp.sy, Math.exp(-e.deltaY * WHEEL_ZOOM));
     } else {
       const k = e.deltaMode === 1 ? 16 : 1;
       cam.x += (e.deltaX * k) / cam.zoom;
@@ -2594,8 +2614,9 @@ export function mountBoard(hostEl, { page, onExit }) {
           obj.cn = pages.length;
           obj.frame = true;
           created.push(obj);
-          y += obj.h + 48;
+          y += obj.h;
         }
+        layoutChain(created);
         commitNewObjects(created);
         selectedIds.clear();
         toast(`Imported ${created.length} ${created.length === 1 ? 'page' : 'pages'}`, { type: 'success' });
@@ -2738,7 +2759,6 @@ export function mountBoard(hostEl, { page, onExit }) {
       c.fillStyle = PAPER;
       c.fillRect(0, 0, cv.width, cv.height);
       c.setTransform(s, 0, 0, s, (pad - minX) * s, (pad - minY) * s);
-      drawChainRails(c, objects);
       for (const o of objects) drawObject(c, o);
       const blob = await new Promise((resolve) => cv.toBlob((b) => resolve(b), 'image/png'));
       if (!blob) throw new Error('Could not make the image.');
@@ -2774,8 +2794,8 @@ export function mountBoard(hostEl, { page, onExit }) {
   editor.querySelector('[data-wb-share]').addEventListener('click', openShareModal);
   undoBtn.addEventListener('click', undo);
   redoBtn.addEventListener('click', redo);
-  editor.querySelector('[data-zoom-out]').addEventListener('click', () => zoomStep(1 / 1.2));
-  editor.querySelector('[data-zoom-in]').addEventListener('click', () => zoomStep(1.2));
+  editor.querySelector('[data-zoom-out]').addEventListener('click', () => zoomStep(1 / ZOOM_STEP));
+  editor.querySelector('[data-zoom-in]').addEventListener('click', () => zoomStep(ZOOM_STEP));
   zoomValEl.addEventListener('click', () => fitBounds());
 
   let backBusy = false;
@@ -2846,11 +2866,11 @@ export function mountBoard(hostEl, { page, onExit }) {
       return;
     }
     if (e.key === '+' || e.key === '=') {
-      zoomStep(1.2);
+      zoomStep(ZOOM_STEP);
       return;
     }
     if (e.key === '-') {
-      zoomStep(1 / 1.2);
+      zoomStep(1 / ZOOM_STEP);
       return;
     }
     if (e.key === '!') {
@@ -3002,6 +3022,7 @@ export function mountBoard(hostEl, { page, onExit }) {
   updateHistoryButtons();
   updateOnline();
   ensureAssets();
+  if (chainsNeedSave) scheduleSave();
   room = createRoom({ roomKey, userId: me.id, onStatus: handleRoomStatus, onEvent: handleRoomEvent });
   requestDraw();
 

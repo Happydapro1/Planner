@@ -458,6 +458,7 @@ export function renderWhiteboard(root, state) {
     loadedRow = null;
     loadingFor = '';
     loadErrorFor = '';
+    loadedRow = null;
   }
 
   if (!uid) {

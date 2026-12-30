@@ -1,4 +1,4 @@
-/* Code block syntax colours: 18 languages, each with its own palettes and keywords. */
+/* Code block syntax colours: 19 languages, each with its own palettes and keywords. */
 
 export const CODE_SIZE = 13;
 export const CODE_LINE = 19;
@@ -45,6 +45,13 @@ const DEFS = {
     line: '#', triple: ['"""', "'''"], extra: [{ re: String.raw`@[A-Za-z_][\w.]*`, k: 'fn' }],
     kw: 'def class return if elif else for while in not and or is None True False import from as with try except finally raise lambda yield pass break continue global nonlocal assert del async await match case self',
     types: 'print len range str int float list dict tuple set bool bytes object type Exception ValueError TypeError KeyError super open enumerate zip map filter sum min max sorted abs any all isinstance input hash hex oct bin chr ord repr format callable getattr setattr hasattr issubclass divmod pow round id eval exec next iter reversed frozenset bytearray',
+  },
+  pseudocode: {
+    label: 'Pseudocode',
+    c: { bg: '#101a1c', bar: '#172629', fg: '#e2f0ee', com: '#5f8680', kw: '#5eead4', str: '#fde68a', num: '#fdba74', fn: '#93c5fd', type: '#f0abfc', accent: '#5eead4' },
+    line: '//', ci: true, quotes: ["'", '"'],
+    kw: 'BEGIN END IF THEN ELSE ELIF ENDIF FOR TO STEP BY DO WHILE ENDWHILE REPEAT UNTIL FUNCTION PROCEDURE ENDFUNCTION ENDPROCEDURE RETURN CALL PRINT INPUT OUTPUT READ WRITE SET DECLARE CONSTANT VAR AND OR NOT TRUE FALSE CASE OF OTHERWISE SWITCH ENDSWITCH BREAK CONTINUE EACH IN FROM MOD DIV XOR LENGTH',
+    types: 'INTEGER REAL STRING BOOLEAN ARRAY LIST MAP SET CHAR FLOAT DOUBLE OBJECT NULL NONE',
   },
   html: {
     label: 'HTML',

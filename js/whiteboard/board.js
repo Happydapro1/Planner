@@ -8,7 +8,7 @@ import { createRoom } from './realtime.js?v=1';
 import {
   highlightLines, measureCode, paletteOf, langLabel, LANG_LIST,
   CODE_SIZE, CODE_LINE, CODE_PAD, CODE_HEAD, CODE_FONT,
-} from './highlight.js?v=2';
+} from './highlight.js?v=3';
 import { openPdfDocument, parsePageRange, renderPdfPage } from './pdf.js?v=1';
 
 const PAPER = '#f6f7fb';
@@ -19,8 +19,8 @@ const HL_SIZES = [14, 24, 36, 52];
 const TEXT_SIZES = [16, 22, 30, 44];
 const SHAPE_SIZES = [2, 4, 8, 14];
 const ERASER_SIZES = [10, 18, 30, 46];
-const ZOOM_STEP = 1.35;
-const WHEEL_ZOOM = 0.005;
+const ZOOM_STEP = 1.5;
+const WHEEL_ZOOM = 0.008;
 const OBJECT_TYPES = new Set(['stroke', 'text', 'note', 'rect', 'ellipse', 'triangle', 'diamond', 'pentagon', 'hexagon', 'star', 'line', 'arrow', 'doubleArrow', 'code', 'img']);
 const CLOSED_SHAPES = new Set(['rect', 'ellipse', 'triangle', 'diamond', 'pentagon', 'hexagon', 'star']);
 const SHAPES = [
@@ -166,6 +166,7 @@ export function mountBoard(hostEl, { page, onExit }) {
           <button type="button" class="wb-tbtn wb-primary" data-wb-saveas>${icon('download')}<span>Save as…</span></button>
           <div class="wb-menu" data-wb-menu hidden>
             <button type="button" data-save-png>Image (.png)</button>
+            <button type="button" data-save-pdf>PDF (.pdf)</button>
             <button type="button" data-save-json>Board file (.json)</button>
           </div>
         </div>
@@ -219,6 +220,7 @@ export function mountBoard(hostEl, { page, onExit }) {
   const pointers = new Map();
   let spaceHeld = false;
   let interaction = null;
+  let eraserCursor = null;
   let tempShape = null;
   let editing = null;
   let destroyed = false;
@@ -266,6 +268,8 @@ export function mountBoard(hostEl, { page, onExit }) {
         obj.h = clamp(n(obj.h, 240), 20, 4000);
         obj.asset = typeof obj.asset === 'string' ? obj.asset.slice(0, 80) : '';
         if (obj.label != null) obj.label = String(obj.label).slice(0, 60);
+        if (obj.pdfName != null) obj.pdfName = String(obj.pdfName).slice(0, 120);
+        if (obj.importer != null) obj.importer = String(obj.importer).slice(0, 60);
         if (obj.chain != null) obj.chain = String(obj.chain).slice(0, 80);
         obj.ci = clamp(n(obj.ci, 0), 0, 999);
         obj.cn = clamp(n(obj.cn, 0), 0, 999);
@@ -557,6 +561,7 @@ export function mountBoard(hostEl, { page, onExit }) {
   }
 
   function drawText(c, o) {
+    if (editing && editing.obj === o) return;
     const size = Number(o.size) || 22;
     const lines = textLines(o);
     const lh = size * 1.35;
@@ -582,6 +587,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     rr(c, o.x, o.y, w, h, 10);
     c.fill();
     c.restore();
+    if (editing && editing.obj === o) return;
     const font = fontFor(500, 15);
     const lines = wrapLines(o.text, font, Math.max(40, w - 28));
     c.font = font;
@@ -753,8 +759,35 @@ export function mountBoard(hostEl, { page, onExit }) {
     c.drawImage(codeBitmap(o), o.x, o.y, o.w, o.h);
   }
 
+  function drawPdfHeader(c, o) {
+    const hh = 34;
+    const pad = 14;
+    c.save();
+    c.fillStyle = '#0b0d12';
+    c.fillRect(o.x, o.y - hh, o.w, hh);
+    c.font = '600 13px ' + FONT_STACK;
+    c.textBaseline = 'middle';
+    const ty = o.y - hh / 2 + 0.5;
+    c.fillStyle = '#ffffff';
+    c.textAlign = 'left';
+    const name = String(o.pdfName || 'document.pdf').trim();
+    const right = `Imported By ${String(o.importer || 'Guest')}`;
+    const rw = c.measureText(right).width;
+    const maxLeft = Math.max(40, o.w - pad * 2 - rw - 18);
+    let shown = name;
+    if (c.measureText(shown).width > maxLeft) {
+      while (shown.length > 4 && c.measureText(shown + '…').width > maxLeft) shown = shown.slice(0, -1);
+      shown += '…';
+    }
+    c.fillText(shown, o.x + pad, ty);
+    c.textAlign = 'right';
+    c.fillText(right, o.x + o.w - pad, ty);
+    c.restore();
+  }
+
   function drawImg(c, o) {
-    const showLabel = o.label && !(o.chain && (Number(o.ci) || 0) > 0);
+    const isPdfPage = !!(o.chain || o.frame);
+    const showLabel = o.label && !isPdfPage;
     if (showLabel) {
       c.font = '600 11px ' + FONT_STACK;
       c.fillStyle = 'rgba(71,85,105,0.9)';
@@ -795,6 +828,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       c.fillText(failed ? 'Image could not load' : 'Loading image…', o.x + o.w / 2, o.y + o.h / 2);
       c.textAlign = 'left';
     }
+    if (o.chain && Number(o.ci) === 0 && o.pdfName) drawPdfHeader(c, o);
   }
 
   function frameWidth(o) {
@@ -931,6 +965,19 @@ export function mountBoard(hostEl, { page, onExit }) {
     for (const id of selectedIds) {
       const sel = objById(id);
       if (sel) drawSelection(ctx, sel, selectedIds.size === 1);
+    }
+    if (tool === 'eraser' && eraserCursor && !editing) {
+      ctx.save();
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      const r = Math.max(4, (ERASER_SIZES[sizeIdx] / 2 + 2) * cam.zoom);
+      ctx.beginPath();
+      ctx.arc(eraserCursor.sx, eraserCursor.sy, r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(148,163,184,0.16)';
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#334155';
+      ctx.stroke();
+      ctx.restore();
     }
     updateCursors();
     if (zoomValEl) zoomValEl.textContent = `${Math.round(cam.zoom * 100)}%`;
@@ -1646,6 +1693,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     closeShapeMenu();
     if (SHAPE_KINDS.has(next)) lastShape = next;
     tool = next;
+    if (tool !== 'eraser') eraserCursor = null;
     if (interaction && interaction.type !== 'pinch') cancelInteraction();
     updateToolButtons();
     updateProps();
@@ -1707,6 +1755,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     if (sb) {
       sizeIdx = Number(sb.dataset.size) || 0;
       updateProps();
+      requestDraw();
     }
   });
 
@@ -2075,6 +2124,10 @@ export function mountBoard(hostEl, { page, onExit }) {
   canvas.addEventListener('pointermove', (e) => {
     if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { sx: e.clientX, sy: e.clientY });
     const lp = localPos(e);
+    if (tool === 'eraser' && e.pointerType !== 'touch') {
+      eraserCursor = { sx: lp.sx, sy: lp.sy };
+      requestDraw();
+    }
     const w = toWorld(lp.sx, lp.sy);
     if (e.pointerType !== 'touch' || interaction) sendCursor(w.x, w.y);
     if (interaction && interaction.type === 'pinch') {
@@ -2131,6 +2184,12 @@ export function mountBoard(hostEl, { page, onExit }) {
   }
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', endPointer);
+  canvas.addEventListener('pointerleave', () => {
+    if (eraserCursor) {
+      eraserCursor = null;
+      requestDraw();
+    }
+  });
 
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
@@ -2139,7 +2198,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     if (e.ctrlKey || e.metaKey) {
       zoomAt(lp.sx, lp.sy, Math.exp(-e.deltaY * WHEEL_ZOOM));
     } else {
-      const k = e.deltaMode === 1 ? 16 : 1;
+      const k = (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? H : 1) * 1.4;
       cam.x += (e.deltaX * k) / cam.zoom;
       cam.y += (e.deltaY * k) / cam.zoom;
       requestDraw();
@@ -2260,6 +2319,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       wrap.innerHTML = `<div class="wb-edit-code" style="width:${obj.w}px;height:${obj.h}px">
         <div class="wb-edit-code-head"><select data-code-lang aria-label="Code language">${LANG_LIST.map((l) => `<option value="${l.id}"${l.id === obj.lang ? ' selected' : ''}>${esc(l.label)}</option>`).join('')}</select><span>Esc or click outside to finish</span></div>
         <div class="wb-edit-code-body" data-code-body style="background:${pal.bg}">
+          <div class="wb-edit-code-gutter" aria-hidden="true"><pre class="wb-edit-code-lines" data-code-lines style="color:${pal.com}"></pre></div>
           <pre class="wb-edit-code-hl" data-code-hl aria-hidden="true" style="color:${pal.fg}"></pre>
           <textarea class="wb-edit-code-text" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Code" style="caret-color:${pal.fg}"></textarea>
         </div>
@@ -2269,12 +2329,22 @@ export function mountBoard(hostEl, { page, onExit }) {
       const langSel = wrap.querySelector('[data-code-lang]');
       const hlEl = wrap.querySelector('[data-code-hl]');
       const bodyEl = wrap.querySelector('[data-code-body]');
+      const linesEl = wrap.querySelector('[data-code-lines]');
+      const boxEl = wrap.querySelector('.wb-edit-code');
       const syncScroll = () => {
         hlEl.style.transform = `translate(${-inputEl.scrollLeft}px, ${-inputEl.scrollTop}px)`;
+        linesEl.style.transform = `translateY(${-inputEl.scrollTop}px)`;
+      };
+      const updateGutter = () => {
+        const count = Math.max(1, inputEl.value.split('\n').length);
+        const gw = String(count).length * 8 + 14;
+        boxEl.style.setProperty('--code-gutter', `${gw}px`);
+        linesEl.textContent = Array.from({ length: count }, (_, i) => String(i + 1)).join('\n');
       };
       const renderHl = () => {
         const lines = highlightLines(inputEl.value, obj.lang);
         hlEl.innerHTML = `${lines.map((line) => line.map((tok) => `<span style="color:${tok.c}">${esc(tok.t)}</span>`).join('')).join('\n')}\n`;
+        updateGutter();
         syncScroll();
       };
       const growCode = () => {
@@ -2302,6 +2372,7 @@ export function mountBoard(hostEl, { page, onExit }) {
         const np = paletteOf(obj.lang);
         bodyEl.style.background = np.bg;
         hlEl.style.color = np.fg;
+        linesEl.style.color = np.com;
         inputEl.style.caretColor = np.fg;
         growCode();
         renderHl();
@@ -2328,6 +2399,18 @@ export function mountBoard(hostEl, { page, onExit }) {
     });
     inputEl.addEventListener('keydown', (e) => {
       e.stopPropagation();
+      if (obj.t === 'code' && e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        const start = inputEl.selectionStart;
+        const end = inputEl.selectionEnd;
+        const val = inputEl.value;
+        const insert = '  ';
+        inputEl.value = val.slice(0, start) + insert + val.slice(end);
+        const pos = start + insert.length;
+        inputEl.setSelectionRange(pos, pos);
+        inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
         inputEl.blur();
@@ -2371,8 +2454,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       /* ignore */
     }
     const emptyText = o.t === 'text' && !String(o.text || '').trim();
-    const emptyCode = o.t === 'code' && !String(o.code || '').trim();
-    if (emptyText || (cur.isNew && emptyCode)) {
+    if (emptyText) {
       removeIds([o.id], Date.now(), true);
       scheduleSave();
     } else {
@@ -2498,6 +2580,7 @@ export function mountBoard(hostEl, { page, onExit }) {
 
   function openPdfModal(file = null) {
     let doc = null;
+    let fileName = '';
     let busy = false;
     const modal = openModal({
       title: 'Import PDF',
@@ -2543,6 +2626,7 @@ export function mountBoard(hostEl, { page, onExit }) {
 
     async function pick(f) {
       if (!f || busy) return;
+      fileName = f.name || 'document.pdf';
       if (nameEl) {
         nameEl.textContent = f.name || 'PDF file';
         nameEl.classList.add('has-file');
@@ -2608,11 +2692,13 @@ export function mountBoard(hostEl, { page, onExit }) {
           infoEl.textContent = `Rendering page ${i + 1} of ${pages.length}…`;
           const p = await renderPdfPage(doc, pages[i]);
           const assetId = await api.uploadAsset(pageId, 'image/jpeg', p.dataUrl);
-          const obj = makeImgObject(assetId, p.dataUrl, p.pixelWidth, p.pixelHeight, `Page ${pages[i]}`, startX, y);
+          const obj = makeImgObject(assetId, p.dataUrl, p.pixelWidth, p.pixelHeight, '', startX, y);
           obj.chain = chainId;
           obj.ci = i;
           obj.cn = pages.length;
           obj.frame = true;
+          obj.pdfName = fileName || 'document.pdf';
+          obj.importer = me.name;
           created.push(obj);
           y += obj.h;
         }
@@ -2769,6 +2855,88 @@ export function mountBoard(hostEl, { page, onExit }) {
     }
   }
 
+  function buildPdfFromJpeg(jpeg, imgW, imgH) {
+    const enc = new TextEncoder();
+    const chunks = [];
+    let size = 0;
+    const push = (data) => {
+      const b = typeof data === 'string' ? enc.encode(data) : data;
+      chunks.push(b);
+      size += b.length;
+    };
+    const pw = Math.max(1, Math.round(imgW * 0.75 * 100) / 100);
+    const ph = Math.max(1, Math.round(imgH * 0.75 * 100) / 100);
+    const content = `q\n${pw} 0 0 ${ph} 0 0 cm\n/Im0 Do\nQ\n`;
+    const contentBytes = enc.encode(content);
+    const offsets = [0];
+    push('%PDF-1.4\n');
+    offsets[1] = size;
+    push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+    offsets[2] = size;
+    push('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+    offsets[3] = size;
+    push(`3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`);
+    offsets[4] = size;
+    push(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${imgW} /Height ${imgH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`);
+    push(jpeg);
+    push('\nendstream\nendobj\n');
+    offsets[5] = size;
+    push(`5 0 obj\n<< /Length ${contentBytes.length} >>\nstream\n`);
+    push(contentBytes);
+    push('\nendstream\nendobj\n');
+    const xrefAt = size;
+    let xref = 'xref\n0 6\n0000000000 65535 f \n';
+    for (let i = 1; i <= 5; i += 1) xref += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+    xref += `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`;
+    push(xref);
+    return new Blob(chunks, { type: 'application/pdf' });
+  }
+
+  async function exportPdf() {
+    try {
+      if (!objects.length) {
+        toast('The board is empty. Draw something first.', { type: 'info' });
+        return;
+      }
+      await waitAssets();
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const o of objects) {
+        const b = bboxOf(o);
+        if (!b) continue;
+        minX = Math.min(minX, b.x);
+        minY = Math.min(minY, b.y);
+        maxX = Math.max(maxX, b.x + b.w);
+        maxY = Math.max(maxY, b.y + b.h);
+      }
+      if (!Number.isFinite(minX)) return;
+      const pad = 70;
+      const w = Math.max(1, maxX - minX + pad * 2);
+      const h = Math.max(1, maxY - minY + pad * 2);
+      const s = Math.min(2, 4000 / Math.max(w, h));
+      const pxW = Math.max(1, Math.round(w * s));
+      const pxH = Math.max(1, Math.round(h * s));
+      const cv = document.createElement('canvas');
+      cv.width = pxW;
+      cv.height = pxH;
+      const c = cv.getContext('2d');
+      c.fillStyle = PAPER;
+      c.fillRect(0, 0, pxW, pxH);
+      c.setTransform(s, 0, 0, s, (pad - minX) * s, (pad - minY) * s);
+      for (const o of objects) drawObject(c, o);
+      const dataUrl = cv.toDataURL('image/jpeg', 0.92);
+      const bin = atob(dataUrl.slice(dataUrl.indexOf(',') + 1));
+      const jpeg = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) jpeg[i] = bin.charCodeAt(i);
+      downloadBlob(`${safeFileName(title)}.pdf`, buildPdfFromJpeg(jpeg, pxW, pxH));
+      toast('PDF saved', { type: 'success' });
+    } catch (err) {
+      toast(err && err.message ? err.message : 'Could not save the PDF.', { type: 'error', duration: 5000 });
+    }
+  }
+
   function exportJson() {
     const payload = { app: 'Tempo Whiteboard', version: 1, title, exportedAt: new Date().toISOString(), data: serialize() };
     downloadFile(`${safeFileName(title)}.tempo-board.json`, JSON.stringify(payload, null, 2));
@@ -2783,6 +2951,11 @@ export function mountBoard(hostEl, { page, onExit }) {
     if (e.target.closest('[data-save-png]')) {
       closeMenu();
       exportPng();
+      return;
+    }
+    if (e.target.closest('[data-save-pdf]')) {
+      closeMenu();
+      exportPdf();
       return;
     }
     if (e.target.closest('[data-save-json]')) {

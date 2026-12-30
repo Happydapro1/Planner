@@ -693,16 +693,35 @@ export function mountBoard(hostEl, { page, onExit }) {
     });
   }
 
+  const dotTile = document.createElement('canvas');
+  let dotTileCell = 0;
+  let dotTileDpr = 0;
+  let dotPattern = null;
+
   function drawDots() {
-    let step = 28 * cam.zoom;
-    while (step < 14) step *= 4;
+    // One dot every 28 board units at every zoom. Zooming out keeps the dot size
+    // and simply fits more dots on the screen. A pattern fill keeps it fast.
+    const step = 28 * cam.zoom;
+    const cell = Math.max(2, Math.round(step * DPR));
+    if (dotTileCell !== cell || dotTileDpr !== DPR) {
+      dotTileCell = cell;
+      dotTileDpr = DPR;
+      dotTile.width = cell;
+      dotTile.height = cell;
+      const tc = dotTile.getContext('2d');
+      const ds = Math.min(cell, Math.max(1, Math.round(2 * DPR)));
+      tc.fillStyle = 'rgba(100,116,139,0.30)';
+      tc.fillRect(0, 0, ds, ds);
+      dotPattern = ctx.createPattern(dotTile, 'repeat');
+    }
     const ox = ((-cam.x * cam.zoom) % step + step) % step;
     const oy = ((-cam.y * cam.zoom) % step + step) % step;
-    ctx.fillStyle = 'rgba(100,116,139,0.30)';
-    const s = cam.zoom > 0.6 ? 2 : 1.5;
-    for (let x = ox; x < W; x += step) {
-      for (let y = oy; y < H; y += step) ctx.fillRect(x - s / 2, y - s / 2, s, s);
-    }
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.translate(Math.round(ox * DPR), Math.round(oy * DPR));
+    ctx.fillStyle = dotPattern;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.restore();
   }
 
   function draw() {

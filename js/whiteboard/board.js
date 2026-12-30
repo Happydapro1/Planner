@@ -1949,7 +1949,7 @@ export function mountBoard(hostEl, { page, onExit }) {
           const pad = 6 / cam.zoom;
           const hx = (b.x + b.w + pad - cam.x) * cam.zoom;
           const hy = (b.y + b.h + pad - cam.y) * cam.zoom;
-          if (Math.hypot(sp.sx - hx, sp.sy - hy) <= 13) {
+          if (Math.hypot(sp.sx - hx, sp.sy - hy) <= 16) {
             interaction = {
               type: 'resize', obj: sel, start: w, origW: sel.w, origH: sel.h, origX: sel.x, origY: sel.y,
               preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
@@ -2117,9 +2117,26 @@ export function mountBoard(hostEl, { page, onExit }) {
 
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button === 2) return;
+    let keepHandle = false;
     if (editing) {
+      const lp = localPos(e);
+      const edObj = editing.obj;
+      let onHandle = false;
+      if (edObj && tool === 'select' && selectedIds.size === 1) {
+        const sel = objById(Array.from(selectedIds)[0]);
+        if (sel && sel === edObj && canResize(sel)) {
+          const b = bboxOf(sel);
+          if (b) {
+            const pad = 6 / cam.zoom;
+            const hx = (b.x + b.w + pad - cam.x) * cam.zoom;
+            const hy = (b.y + b.h + pad - cam.y) * cam.zoom;
+            onHandle = Math.hypot(lp.sx - hx, lp.sy - hy) <= 16;
+          }
+        }
+      }
       closeEditor();
-      return;
+      if (!onHandle) return;
+      keepHandle = true;
     }
     closeMenu();
     closeShapeMenu();
@@ -2145,6 +2162,17 @@ export function mountBoard(hostEl, { page, onExit }) {
     if (e.button !== 0 && e.pointerType !== 'pen') return;
     e.preventDefault();
     editor.focus({ preventScroll: true });
+    if (keepHandle) {
+      const sel = selectedObjects()[0];
+      if (sel && canResize(sel)) {
+        interaction = {
+          type: 'resize', obj: sel, start: w, origW: sel.w, origH: sel.h, origX: sel.x, origY: sel.y,
+          preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
+        };
+        requestDraw();
+        return;
+      }
+    }
     if (tool === 'select') startSelect(w, e);
     else if (tool === 'pen' || tool === 'highlighter') startDraw(w, e);
     else if (tool === 'eraser') startErase(w, e);

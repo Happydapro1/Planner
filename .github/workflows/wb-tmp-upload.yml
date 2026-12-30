@@ -17,7 +17,7 @@ jobs:
           SUPA: https://pmnhsancjmkmtdotdejt.supabase.co
           KEY: sb_publishable_5_KzQu__kXI8TmzsVoxXpw_5cXpUKaZ
           ID: wb-next-c04ad287afee
-          SECRET: 4a5f76850f26b62559c02c815e6a4d61
+          SECRET: c565149b4578a0105e19cb797f8fd069
           SHA: 4a528ea0fcd3560aa864bc022485179956ba9f46f96a475b9425300bb2d6c02d
         run: |
           set -euo pipefail

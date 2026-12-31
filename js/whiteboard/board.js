@@ -2162,7 +2162,7 @@ export function mountBoard(hostEl, { page, onExit }) {
         const baseH = Math.max(1, it.origH);
         const factor = clamp((baseH + dy) / baseH, 0.2, 6);
         o.sc = clamp((Number(it.origScale) || 1) * factor, 0.2, 6);
-        o.w = clamp(Math.round(it.origW + dx), CODE_MIN_W, 2400);
+        o.w = clamp(Math.round(it.origW), CODE_MIN_W, 2400);
       }
       o.fx = true;
       o.h = codeRequiredHeight(o);

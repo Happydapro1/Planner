@@ -623,6 +623,7 @@
   font: 13px/19px var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  word-break: break-all;
   tab-size: 2;
   pointer-events: none;
   will-change: transform;
@@ -643,6 +644,7 @@
   font: 13px/19px var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  word-break: break-all;
   overflow-x: hidden;
   overflow-y: auto;
   tab-size: 2;

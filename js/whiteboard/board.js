@@ -2159,10 +2159,14 @@ export function mountBoard(hostEl, { page, onExit }) {
       } else if (it.codeSide === 'right') {
         o.w = clamp(Math.round(it.origW + dx), CODE_MIN_W, 2400);
       } else {
-        const baseH = Math.max(1, it.origH);
-        const factor = clamp((baseH + dy) / baseH, 0.2, 6);
-        o.sc = clamp((Number(it.origScale) || 1) * factor, 0.2, 6);
-        o.w = clamp(Math.round(it.origW), CODE_MIN_W, 2400);
+        const rw = (it.origW + dx) / Math.max(1, it.origW);
+        const rh = (it.origH + dy) / Math.max(1, it.origH);
+        const os = Number(it.origScale) || 1;
+        const minF = Math.max(0.2 / os, CODE_MIN_W / Math.max(1, it.origW));
+        const maxF = Math.min(6 / os, 2400 / Math.max(1, it.origW));
+        const factor = clamp((rw + rh) / 2, Math.min(minF, maxF), maxF);
+        o.sc = clamp(os * factor, 0.2, 6);
+        o.w = clamp(Math.round(it.origW * factor), CODE_MIN_W, 2400);
       }
       o.fx = true;
       o.h = codeRequiredHeight(o);

@@ -1080,6 +1080,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       ctx.restore();
     }
     updateCursors();
+    syncCodeLangSelects();
     if (zoomValEl) zoomValEl.textContent = `${Math.round(cam.zoom * 100)}%`;
   }
 
@@ -1159,6 +1160,82 @@ export function mountBoard(hostEl, { page, onExit }) {
 
   function updateCursors() {
     for (const p of peers.values()) positionCursor(p);
+  }
+
+  const codeLangEls = new Map();
+
+  function syncCodeLangSelects() {
+    const alive = new Set();
+    for (const o of objects) {
+      if (!o || o.t !== 'code') continue;
+      alive.add(o.id);
+      let el = codeLangEls.get(o.id);
+      if (!el) {
+        el = document.createElement('select');
+        el.className = 'wb-code-lang';
+        el.setAttribute('aria-label', 'Code language');
+        el.innerHTML = LANG_LIST.map((l) => `<option value="${l.id}">${esc(l.label)}</option>`).join('');
+        el.value = o.lang;
+        el.addEventListener('pointerdown', (e) => e.stopPropagation());
+        el.addEventListener('click', (e) => e.stopPropagation());
+        el.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+        el.addEventListener('change', () => {
+          const cur = objById(o.id);
+          if (!cur) return;
+          const next = LANG_LIST.some((l) => l.id === el.value) ? el.value : 'javascript';
+          if (next !== cur.lang) {
+            const pre = JSON.stringify(serialize());
+            cur.lang = next;
+            cur.m = Date.now();
+            lastLang = next;
+            try {
+              localStorage.setItem('tempo.wb.lang', lastLang);
+            } catch {
+              /* ignore */
+            }
+            remember(pre);
+            setLocalObject(cur);
+            broadcastOp({ k: 'put', o: cur });
+            scheduleSave();
+            requestDraw();
+          }
+          el.blur();
+        });
+        overlayEl.appendChild(el);
+        codeLangEls.set(o.id, el);
+      }
+      if (editing && editing.obj === o) {
+        el.hidden = true;
+        continue;
+      }
+      if (o.lang !== el.value) el.value = o.lang;
+      const sc = clamp(Number(o.sc) || 1, 0.2, 6);
+      const sx = (o.x - cam.x) * cam.zoom;
+      const sy = (o.y - cam.y) * cam.zoom;
+      const sw = o.w * cam.zoom;
+      const sh = o.h * cam.zoom;
+      if (sx + sw < -40 || sy + sh < -40 || sx > W + 40 || sy > H + 40) {
+        el.hidden = true;
+        continue;
+      }
+      const pal = paletteOf(o.lang);
+      const headH = CODE_HEAD * sc * cam.zoom;
+      const h = Math.max(12, headH - 6 * sc * cam.zoom);
+      el.hidden = false;
+      el.style.left = `${Math.round(sx + 27 * sc * cam.zoom)}px`;
+      el.style.top = `${Math.round(sy + 3 * sc * cam.zoom)}px`;
+      el.style.height = `${Math.round(h)}px`;
+      el.style.maxWidth = `${Math.max(50, Math.round((o.w - 44 * sc) * cam.zoom))}px`;
+      el.style.fontSize = `${Math.max(7, 10 * sc * cam.zoom)}px`;
+      el.style.background = pal.bar;
+      el.style.color = pal.fg;
+    }
+    for (const [id, el] of Array.from(codeLangEls.entries())) {
+      if (!alive.has(id)) {
+        el.remove();
+        codeLangEls.delete(id);
+      }
+    }
   }
 
   function resize() {

@@ -536,6 +536,38 @@ export function mountBoard(hostEl, { page, onExit }) {
     el.style.top = `${obj.h + pad - hs / 2}px`;
   }
 
+  function placeEditSideHandles(leftEl, rightEl, obj) {
+    if (!leftEl && !rightEl) return;
+    const bw = 12 / cam.zoom;
+    const off = 6 / cam.zoom;
+    if (leftEl) {
+      leftEl.style.width = `${bw}px`;
+      leftEl.style.height = `${obj.h}px`;
+      leftEl.style.left = `${-off}px`;
+      leftEl.style.top = '0px';
+    }
+    if (rightEl) {
+      rightEl.style.width = `${bw}px`;
+      rightEl.style.height = `${obj.h}px`;
+      rightEl.style.left = `${obj.w - off}px`;
+      rightEl.style.top = '0px';
+    }
+  }
+
+  function codeSideHit(w) {
+    const m = 7 / cam.zoom;
+    for (let i = objects.length - 1; i >= 0; i -= 1) {
+      const o = objects[i];
+      if (!o || o.t !== 'code') continue;
+      const b = bboxOf(o);
+      if (!b) continue;
+      if (w.y < b.y - m || w.y > b.y + b.h + m) continue;
+      if (w.x >= b.x - m && w.x <= b.x + m) return { obj: o, side: 'left' };
+      if (w.x >= b.x + b.w - m && w.x <= b.x + b.w + m) return { obj: o, side: 'right' };
+    }
+    return null;
+  }
+
   function bboxOf(o) {
     if (!o) return null;
     if (o.t === 'stroke') {
@@ -945,6 +977,15 @@ export function mountBoard(hostEl, { page, onExit }) {
       c.lineWidth = 1.6 / cam.zoom;
       c.fillRect(b.x + b.w + pad - hs / 2, b.y + b.h + pad - hs / 2, hs, hs);
       c.strokeRect(b.x + b.w + pad - hs / 2, b.y + b.h + pad - hs / 2, hs, hs);
+      if (o.t === 'code') {
+        const sw = 5 / cam.zoom;
+        const sh = 28 / cam.zoom;
+        const cy = b.y + b.h / 2;
+        for (const hx of [b.x - pad, b.x + b.w + pad]) {
+          c.fillRect(hx - sw / 2, cy - sh / 2, sw, sh);
+          c.strokeRect(hx - sw / 2, cy - sh / 2, sw, sh);
+        }
+      }
     }
     c.restore();
   }
@@ -2020,6 +2061,18 @@ export function mountBoard(hostEl, { page, onExit }) {
         return;
       }
     }
+    const side = codeSideHit(w);
+    if (side) {
+      selectedIds.clear();
+      selectedIds.add(side.obj.id);
+      interaction = {
+        type: 'resize', obj: side.obj, start: w, origW: side.obj.w, origH: side.obj.h, origX: side.obj.x, origY: side.obj.y,
+        origScale: Number(side.obj.sc) || 1, codeSide: side.side,
+        preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
+      };
+      requestDraw();
+      return;
+    }
     const hit = hitTest(w.x, w.y);
     if (!hit) {
       if (!e.shiftKey) selectedIds.clear();
@@ -2099,10 +2152,18 @@ export function mountBoard(hostEl, { page, onExit }) {
       o.w = clamp(Math.round(it.origW + dx), 60, 3200);
       o.h = Math.max(40, Math.round(o.w * (it.origH / it.origW)));
     } else if (o.t === 'code') {
-      const baseH = Math.max(1, it.origH);
-      const factor = clamp((baseH + dy) / baseH, 0.2, 6);
-      o.sc = clamp((Number(it.origScale) || 1) * factor, 0.2, 6);
-      o.w = clamp(Math.round(it.origW + dx), CODE_MIN_W, 2400);
+      if (it.codeSide === 'left') {
+        const nw = clamp(Math.round(it.origW - dx), CODE_MIN_W, 2400);
+        o.w = nw;
+        o.x = round2(it.origX + (it.origW - nw));
+      } else if (it.codeSide === 'right') {
+        o.w = clamp(Math.round(it.origW + dx), CODE_MIN_W, 2400);
+      } else {
+        const baseH = Math.max(1, it.origH);
+        const factor = clamp((baseH + dy) / baseH, 0.2, 6);
+        o.sc = clamp((Number(it.origScale) || 1) * factor, 0.2, 6);
+        o.w = clamp(Math.round(it.origW + dx), CODE_MIN_W, 2400);
+      }
       o.fx = true;
       o.h = codeRequiredHeight(o);
     }
@@ -2182,6 +2243,7 @@ export function mountBoard(hostEl, { page, onExit }) {
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button === 2) return;
     let keepHandle = false;
+    let keepSide = null;
     if (editing) {
       const lp = localPos(e);
       const edObj = editing.obj;
@@ -2190,9 +2252,13 @@ export function mountBoard(hostEl, { page, onExit }) {
         const sel = objById(Array.from(selectedIds)[0]);
         if (sel && sel === edObj && canResize(sel)) onHandle = nearResizeHandle(sel, lp.sx, lp.sy, 16);
       }
+      if (!onHandle && edObj && edObj.t === 'code' && tool === 'select') {
+        const side = codeSideHit(pointerWorld(e));
+        if (side && side.obj && side.obj.id === edObj.id) keepSide = side.side;
+      }
       closeEditor();
-      if (!onHandle) return;
-      keepHandle = true;
+      if (!onHandle && !keepSide) return;
+      keepHandle = onHandle;
     }
     closeMenu();
     closeShapeMenu();
@@ -2218,7 +2284,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     if (e.button !== 0 && e.pointerType !== 'pen') return;
     e.preventDefault();
     editor.focus({ preventScroll: true });
-    if (keepHandle) {
+    if (keepHandle || keepSide) {
       const sel = selectedObjects()[0];
       if (sel && canResize(sel)) {
         interaction = {
@@ -2226,6 +2292,7 @@ export function mountBoard(hostEl, { page, onExit }) {
           origScale: Number(sel.sc) || 1,
           preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
         };
+        if (keepSide) interaction.codeSide = keepSide;
         requestDraw();
         return;
       }
@@ -2248,11 +2315,17 @@ export function mountBoard(hostEl, { page, onExit }) {
     }
     const w = toWorld(lp.sx, lp.sy);
     if (!interaction && tool === 'select' && e.pointerType !== 'touch') {
-      const hover = hitTest(w.x, w.y);
-      let want = hover && hover.t === 'code' ? 'text' : '';
+      let want = '';
       if (selectedIds.size === 1) {
         const sel = objById(Array.from(selectedIds)[0]);
         if (sel && nearResizeHandle(sel, lp.sx, lp.sy, 16)) want = 'nwse-resize';
+      }
+      if (want !== 'nwse-resize') {
+        if (codeSideHit(w)) want = 'ew-resize';
+        else {
+          const hover = hitTest(w.x, w.y);
+          if (hover && hover.t === 'code') want = 'text';
+        }
       }
       if (canvas.style.cursor !== want) canvas.style.cursor = want;
     }
@@ -2438,6 +2511,8 @@ export function mountBoard(hostEl, { page, onExit }) {
     let codeRender = null;
     let codeGrow = null;
     let codeHandleEl = null;
+    let codeLeftEl = null;
+    let codeRightEl = null;
     if (obj.t === 'text') {
       wrap.style.left = `${(obj.x - cam.x) * cam.zoom}px`;
       wrap.style.top = `${(obj.y - cam.y) * cam.zoom}px`;
@@ -2524,6 +2599,7 @@ export function mountBoard(hostEl, { page, onExit }) {
           box.style.height = `${obj.h}px`;
         }
         placeEditHandle(codeHandleEl, obj);
+        placeEditSideHandles(codeLeftEl, codeRightEl, obj);
       };
       codeRender = renderHl;
       codeGrow = growCode;
@@ -2552,12 +2628,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     overlayEl.appendChild(wrap);
     editing = { obj, inputEl, wrap, isNew, preSnap, changed: false };
     if (obj.t === 'code') {
-      codeHandleEl = document.createElement('div');
-      codeHandleEl.className = 'wb-edit-resize';
-      codeHandleEl.setAttribute('aria-hidden', 'true');
-      wrap.appendChild(codeHandleEl);
-      placeEditHandle(codeHandleEl, obj);
-      codeHandleEl.addEventListener('pointerdown', (e) => {
+      const startCodeResize = (e, side) => {
         if (e.button !== 0 && e.pointerType !== 'pen') return;
         e.preventDefault();
         e.stopPropagation();
@@ -2577,8 +2648,26 @@ export function mountBoard(hostEl, { page, onExit }) {
           origScale: Number(sel.sc) || 1,
           preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
         };
+        if (side) interaction.codeSide = side;
         requestDraw();
-      });
+      };
+      codeHandleEl = document.createElement('div');
+      codeHandleEl.className = 'wb-edit-resize';
+      codeHandleEl.setAttribute('aria-hidden', 'true');
+      wrap.appendChild(codeHandleEl);
+      placeEditHandle(codeHandleEl, obj);
+      codeHandleEl.addEventListener('pointerdown', (e) => startCodeResize(e, null));
+      codeLeftEl = document.createElement('div');
+      codeLeftEl.className = 'wb-edit-resize-side';
+      codeLeftEl.setAttribute('aria-hidden', 'true');
+      wrap.appendChild(codeLeftEl);
+      codeLeftEl.addEventListener('pointerdown', (e) => startCodeResize(e, 'left'));
+      codeRightEl = document.createElement('div');
+      codeRightEl.className = 'wb-edit-resize-side';
+      codeRightEl.setAttribute('aria-hidden', 'true');
+      wrap.appendChild(codeRightEl);
+      codeRightEl.addEventListener('pointerdown', (e) => startCodeResize(e, 'right'));
+      placeEditSideHandles(codeLeftEl, codeRightEl, obj);
     }
 
     inputEl.addEventListener('input', () => {

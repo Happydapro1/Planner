@@ -41,6 +41,14 @@ const SHAPES_ICON = '<rect x="3" y="3" width="8" height="8" rx="1.5"/><circle cx
 const svgIcon = (paths) => `<span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg></span>`;
 const USER_COLORS = ['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#06b6d4', '#8b5cf6', '#ef4444', '#14b8a6'];
 const FONT_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif';
+const FONT_CHOICES = ['Inter', 'Arial', 'Georgia', 'Times New Roman', 'Courier New', 'Verdana', 'Trebuchet MS', 'Comic Sans MS', 'monospace'];
+function cleanFontFamily(v) {
+  return String(v ?? '').replace(/["\\;{}<>\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+}
+function textFontFamily(family) {
+  const fam = cleanFontFamily(family);
+  return fam ? `"${fam}", ${FONT_STACK}` : FONT_STACK;
+}
 const TOOL_BUTTONS = [
   ['select', 'Select', 'V', 'cursor'],
   ['hand', 'Move canvas', 'H', 'hand'],
@@ -55,8 +63,8 @@ const TOOL_BUTTONS = [
   ['pdf', 'Import PDF', '', 'pdf'],
 ];
 
-function fontFor(weight, size) {
-  return `${weight} ${size}px ${FONT_STACK}`;
+function fontFor(weight, size, family) {
+  return `${weight} ${size}px ${textFontFamily(family)}`;
 }
 
 function colorForUser(id) {
@@ -130,6 +138,8 @@ export function mountBoard(hostEl, { page, onExit }) {
   let color = COLORS[0];
   let noteColor = NOTE_COLORS[0];
   let sizeIdx = 1;
+  let textSize = TEXT_SIZES[1];
+  let textFont = '';
   let lastLang = 'javascript';
   try {
     lastLang = localStorage.getItem('tempo.wb.lang') || 'javascript';
@@ -275,6 +285,8 @@ export function mountBoard(hostEl, { page, onExit }) {
       if (obj.t === 'text') {
         obj.w = clamp(n(obj.w, 320), 60, 2400);
         obj.size = clamp(n(obj.size, 22), 8, 160);
+        obj.font = cleanFontFamily(obj.font);
+        if (!obj.font) delete obj.font;
         obj.text = String(obj.text ?? '').slice(0, 20000);
       } else if (obj.t === 'note') {
         obj.w = clamp(n(obj.w, 220), 80, 1600);
@@ -337,17 +349,15 @@ export function mountBoard(hostEl, { page, onExit }) {
     return `${o.m || 0}:${o.pts ? o.pts.length : 0}:${o.color}:${o.size}:${o.tool}`;
   }
 
-  /** Smooth variable-width outline around the points (pressure or speed gives the width). */
+  /** Smooth curved centre line through the points, with round ends like a pen. */
   function buildStroke(o) {
     const raw = o.pts || [];
-    const isHl = o.tool === 'highlighter';
-    const size = Number(o.size) || 4;
+    const size = Math.max(0.5, Number(o.size) || 4);
     const path = new Path2D();
     const key = strokeKey(o);
-    if (!raw.length) return { key, path: null, bounds: null };
+    if (!raw.length) return { key, path: null, bounds: null, single: false };
     const X = [];
     const Y = [];
-    const R = [];
     for (const p of raw) {
       const x = Number(p[0]);
       const y = Number(p[1]);
@@ -355,20 +365,18 @@ export function mountBoard(hostEl, { page, onExit }) {
       if (len && Math.abs(x - X[len - 1]) < 0.01 && Math.abs(y - Y[len - 1]) < 0.01) continue;
       X.push(x);
       Y.push(y);
-      const pres = isHl ? 1 : clamp(Number(p[2]) || 0.5, 0.2, 1);
-      R.push(Math.max(0.3, isHl ? size / 2 : (size / 2) * (0.55 + 0.8 * pres)));
     }
     const n = X.length;
-    if (!n) return { key, path: null, bounds: null };
+    if (!n) return { key, path: null, bounds: null, single: false };
+    const r = size / 2 + 1;
     if (n === 1) {
       const x = X[0];
       const y = Y[0];
-      const r = R[0];
-      path.arc(x, y, r, 0, Math.PI * 2);
-      return { key, path, bounds: { minX: x - r, minY: y - r, maxX: x + r, maxY: y + r } };
+      path.arc(x, y, Math.max(0.3, size / 2), 0, Math.PI * 2);
+      return { key, path, bounds: { minX: x - r, minY: y - r, maxX: x + r, maxY: y + r }, single: true };
     }
     if (n > 2) {
-      // Ease hand jitter out of the centre line; the first and last points stay fixed.
+      // Ease hand jitter out; the first and last points stay fixed.
       for (let pass = 0; pass < 2; pass += 1) {
         const px = X.slice();
         const py = Y.slice();
@@ -377,61 +385,35 @@ export function mountBoard(hostEl, { page, onExit }) {
           Y[i] = (py[i - 1] + py[i] * 2 + py[i + 1]) * 0.25;
         }
       }
-      // Smooth the width too, so quick speed changes do not make bumps.
-      for (let pass = 0; pass < 2; pass += 1) {
-        const pr = R.slice();
-        for (let i = 1; i < n - 1; i += 1) R[i] = (pr[i - 1] + pr[i] * 2 + pr[i + 1]) * 0.25;
-      }
     }
-    const L = [];
-    const Rt = [];
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
     let maxY = -Infinity;
     for (let i = 0; i < n; i += 1) {
-      const prev = Math.max(0, i - 1);
-      const next = Math.min(n - 1, i + 1);
-      let dx = X[next] - X[prev];
-      let dy = Y[next] - Y[prev];
-      const len = Math.hypot(dx, dy) || 1;
-      dx /= len;
-      dy /= len;
-      const r = R[i];
-      L.push([X[i] - dy * r, Y[i] + dx * r]);
-      Rt.push([X[i] + dy * r, Y[i] - dx * r]);
-      minX = Math.min(minX, X[i] - r);
-      maxX = Math.max(maxX, X[i] + r);
-      minY = Math.min(minY, Y[i] - r);
-      maxY = Math.max(maxY, Y[i] + r);
+      minX = Math.min(minX, X[i]);
+      maxX = Math.max(maxX, X[i]);
+      minY = Math.min(minY, Y[i]);
+      maxY = Math.max(maxY, Y[i]);
     }
-    let edx = X[n - 1] - X[n - 2];
-    let edy = Y[n - 1] - Y[n - 2];
-    const el = Math.hypot(edx, edy) || 1;
-    edx /= el;
-    edy /= el;
-    const endTipX = X[n - 1] + edx * R[n - 1];
-    const endTipY = Y[n - 1] + edy * R[n - 1];
-    let sdx = X[1] - X[0];
-    let sdy = Y[1] - Y[0];
-    const sl = Math.hypot(sdx, sdy) || 1;
-    sdx /= sl;
-    sdy /= sl;
-    const startTipX = X[0] - sdx * R[0];
-    const startTipY = Y[0] - sdy * R[0];
-    path.moveTo(L[0][0], L[0][1]);
-    for (let i = 1; i < n - 1; i += 1) {
-      path.quadraticCurveTo(L[i][0], L[i][1], (L[i][0] + L[i + 1][0]) / 2, (L[i][1] + L[i + 1][1]) / 2);
+    // Catmull-Rom spline: every point lies on the curve and joins stay smooth.
+    path.moveTo(X[0], Y[0]);
+    for (let i = 0; i < n - 1; i += 1) {
+      const x0 = i > 0 ? X[i - 1] : X[i];
+      const y0 = i > 0 ? Y[i - 1] : Y[i];
+      const x1 = X[i];
+      const y1 = Y[i];
+      const x2 = X[i + 1];
+      const y2 = Y[i + 1];
+      const x3 = i + 2 < n ? X[i + 2] : x2;
+      const y3 = i + 2 < n ? Y[i + 2] : y2;
+      const c1x = x1 + (x2 - x0) / 6;
+      const c1y = y1 + (y2 - y0) / 6;
+      const c2x = x2 - (x3 - x1) / 6;
+      const c2y = y2 - (y3 - y1) / 6;
+      path.bezierCurveTo(c1x, c1y, c2x, c2y, x2, y2);
     }
-    path.lineTo(L[n - 1][0], L[n - 1][1]);
-    path.quadraticCurveTo(endTipX, endTipY, Rt[n - 1][0], Rt[n - 1][1]);
-    for (let i = n - 2; i >= 1; i -= 1) {
-      path.quadraticCurveTo(Rt[i][0], Rt[i][1], (Rt[i][0] + Rt[i - 1][0]) / 2, (Rt[i][1] + Rt[i - 1][1]) / 2);
-    }
-    path.lineTo(Rt[0][0], Rt[0][1]);
-    path.quadraticCurveTo(startTipX, startTipY, L[0][0], L[0][1]);
-    path.closePath();
-    return { key, path, bounds: { minX, minY, maxX, maxY } };
+    return { key, path, bounds: { minX: minX - r, minY: minY - r, maxX: maxX + r, maxY: maxY + r }, single: false };
   }
 
   function strokeGeom(o) {
@@ -477,7 +459,7 @@ export function mountBoard(hostEl, { page, onExit }) {
 
   function textLines(o) {
     const size = Number(o.size) || 22;
-    return wrapLines(o.text, fontFor(500, size), Math.max(80, Number(o.w) || 320));
+    return wrapLines(o.text, fontFor(500, size, o.font), Math.max(80, Number(o.w) || 320));
   }
 
   function objById(id) {
@@ -528,37 +510,41 @@ export function mountBoard(hostEl, { page, onExit }) {
 
   function placeEditHandle(el, obj) {
     if (!el) return;
+    const b = bboxOf(obj);
+    if (!b) return;
     const hs = 16 / cam.zoom;
     const pad = 6 / cam.zoom;
     el.style.width = `${hs}px`;
     el.style.height = `${hs}px`;
-    el.style.left = `${obj.w + pad - hs / 2}px`;
-    el.style.top = `${obj.h + pad - hs / 2}px`;
+    el.style.left = `${b.w + pad - hs / 2}px`;
+    el.style.top = `${b.h + pad - hs / 2}px`;
   }
 
   function placeEditSideHandles(leftEl, rightEl, obj) {
     if (!leftEl && !rightEl) return;
+    const b = bboxOf(obj);
+    if (!b) return;
     const bw = 12 / cam.zoom;
     const off = 6 / cam.zoom;
     if (leftEl) {
       leftEl.style.width = `${bw}px`;
-      leftEl.style.height = `${obj.h}px`;
+      leftEl.style.height = `${b.h}px`;
       leftEl.style.left = `${-off}px`;
       leftEl.style.top = '0px';
     }
     if (rightEl) {
       rightEl.style.width = `${bw}px`;
-      rightEl.style.height = `${obj.h}px`;
-      rightEl.style.left = `${obj.w - off}px`;
+      rightEl.style.height = `${b.h}px`;
+      rightEl.style.left = `${b.w - off}px`;
       rightEl.style.top = '0px';
     }
   }
 
-  function codeSideHit(w) {
+  function sideHit(w) {
     const m = 7 / cam.zoom;
     for (let i = objects.length - 1; i >= 0; i -= 1) {
       const o = objects[i];
-      if (!o || o.t !== 'code') continue;
+      if (!o || (o.t !== 'code' && o.t !== 'text')) continue;
       const b = bboxOf(o);
       if (!b) continue;
       if (w.y < b.y - m || w.y > b.y + b.h + m) continue;
@@ -587,6 +573,11 @@ export function mountBoard(hostEl, { page, onExit }) {
       x: Math.min(o.x, o.x + o.w), y: Math.min(o.y, o.y + o.h),
       w: Math.abs(o.w), h: Math.abs(o.h),
     };
+  }
+
+  function objHeight(o) {
+    const b = bboxOf(o);
+    return Math.max(1, b ? b.h : Number(o.h) || 1);
   }
 
   function hitObject(o, wx, wy, radius) {
@@ -625,17 +616,23 @@ export function mountBoard(hostEl, { page, onExit }) {
   function drawStroke(c, o) {
     const g = strokeGeom(o);
     if (!g || !g.path) return;
+    const size = Math.max(0.5, Number(o.size) || 4);
+    c.save();
     if (o.tool === 'highlighter') {
-      c.save();
       c.globalAlpha = 0.32;
       c.globalCompositeOperation = 'multiply';
-      c.fillStyle = o.color;
-      c.fill(g.path);
-      c.restore();
-    } else {
-      c.fillStyle = o.color;
-      c.fill(g.path);
     }
+    c.strokeStyle = o.color;
+    c.fillStyle = o.color;
+    if (g.single) {
+      c.fill(g.path);
+    } else {
+      c.lineWidth = size;
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      c.stroke(g.path);
+    }
+    c.restore();
   }
 
   function drawText(c, o) {
@@ -643,7 +640,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     const size = Number(o.size) || 22;
     const lines = textLines(o);
     const lh = size * 1.35;
-    c.font = fontFor(500, size);
+    c.font = fontFor(500, size, o.font);
     c.fillStyle = o.color;
     c.textBaseline = 'top';
     c.textAlign = 'left';
@@ -977,9 +974,9 @@ export function mountBoard(hostEl, { page, onExit }) {
       c.lineWidth = 1.6 / cam.zoom;
       c.fillRect(b.x + b.w + pad - hs / 2, b.y + b.h + pad - hs / 2, hs, hs);
       c.strokeRect(b.x + b.w + pad - hs / 2, b.y + b.h + pad - hs / 2, hs, hs);
-      if (o.t === 'code') {
+      if (o.t === 'code' || o.t === 'text') {
         const sw = 5 / cam.zoom;
-        const sh = 28 / cam.zoom;
+        const sh = Math.min(28 / cam.zoom, b.h);
         const cy = b.y + b.h / 2;
         for (const hx of [b.x - pad, b.x + b.w + pad]) {
           c.fillRect(hx - sw / 2, cy - sh / 2, sw, sh);
@@ -988,6 +985,40 @@ export function mountBoard(hostEl, { page, onExit }) {
       }
     }
     c.restore();
+  }
+
+  function drawPeerEditing(c) {
+    const now = Date.now();
+    for (const p of peers.values()) {
+      if (!p.editingId || now - p.lastSeen > 12000) continue;
+      const o = objById(p.editingId);
+      if (!o) continue;
+      const b = bboxOf(o);
+      if (!b) continue;
+      const pad = 6 / cam.zoom;
+      c.save();
+      c.strokeStyle = p.color;
+      c.lineWidth = 2 / cam.zoom;
+      c.setLineDash([6 / cam.zoom, 4 / cam.zoom]);
+      rr(c, b.x - pad, b.y - pad, b.w + pad * 2, b.h + pad * 2, 6 / cam.zoom);
+      c.stroke();
+      c.setLineDash([]);
+      const fs = 11 / cam.zoom;
+      const label = `${p.name} is editing`;
+      c.font = fontFor(600, fs);
+      const tw = c.measureText(label).width;
+      const bh = 18 / cam.zoom;
+      const bx = b.x - pad;
+      const by = b.y - pad - bh - 4 / cam.zoom;
+      c.fillStyle = p.color;
+      rr(c, bx, by, tw + 14 / cam.zoom, bh, 6 / cam.zoom);
+      c.fill();
+      c.fillStyle = '#ffffff';
+      c.textBaseline = 'middle';
+      c.textAlign = 'left';
+      c.fillText(label, bx + 7 / cam.zoom, by + bh / 2);
+      c.restore();
+    }
   }
 
   function drawMarquee(c, it) {
@@ -1066,6 +1097,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       const sel = objById(id);
       if (sel) drawSelection(ctx, sel, selectedIds.size === 1);
     }
+    drawPeerEditing(ctx);
     if (tool === 'eraser' && eraserCursor && !editing) {
       ctx.save();
       ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -1209,6 +1241,9 @@ export function mountBoard(hostEl, { page, onExit }) {
         continue;
       }
       if (o.lang !== el.value) el.value = o.lang;
+      const lock = peerEditing(o.id);
+      el.disabled = !!lock;
+      el.title = lock ? `${lock.name} is editing` : 'Code language';
       const sc = clamp(Number(o.sc) || 1, 0.2, 6);
       const sx = (o.x - cam.x) * cam.zoom;
       const sy = (o.y - cam.y) * cam.zoom;
@@ -1358,6 +1393,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     }
     if (dead.length) removeIds(dead, now, true);
     pruneSelection();
+    updateProps();
     scheduleSave();
     requestDraw();
   }
@@ -1386,6 +1422,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     if (!op || typeof op !== 'object') return;
     let changed = false;
     if (op.k === 'put' && op.o && typeof op.o.id === 'string' && OBJECT_TYPES.has(op.o.t)) {
+      if (editing && editing.obj && editing.obj.id === op.o.id) return;
       const o = sanitizeObject(op.o, Number(op.o.m) || 0);
       if ((tomb.get(o.id) || 0) > o.m) return;
       const idx = objects.findIndex((x) => x.id === o.id);
@@ -1401,6 +1438,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       changed = true;
     } else if (op.k === 'del' && Array.isArray(op.ids)) {
       const m = Number(op.m) || 0;
+      let editedGone = false;
       for (const rawId of op.ids) {
         const id = String(rawId);
         const idx = objects.findIndex((x) => x.id === id);
@@ -1408,10 +1446,13 @@ export function mountBoard(hostEl, { page, onExit }) {
         tomb.set(id, Math.max(tomb.get(id) || 0, m));
         liveObjs.delete(id);
         selectedIds.delete(id);
+        if (editing && editing.obj && editing.obj.id === id) editedGone = true;
       }
+      if (editedGone) discardEditor();
       changed = true;
     }
     if (changed) {
+      updateProps();
       scheduleSave();
       requestDraw();
     }
@@ -1420,7 +1461,9 @@ export function mountBoard(hostEl, { page, onExit }) {
   function mergeSnapshot(snap) {
     const parsed = sanitizeData(snap);
     let changed = false;
+    const editingId = editing && editing.obj ? editing.obj.id : null;
     for (const [id, m] of parsed.tombMap) {
+      if (id === editingId) continue;
       if (m > (tomb.get(id) || 0)) {
         tomb.set(id, m);
         changed = true;
@@ -1429,6 +1472,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     const index = new Map(objects.map((o, i) => [o.id, i]));
     for (const o of parsed.out) {
       const m = Number(o.m) || 0;
+      if (o.id === editingId) continue;
       if ((tomb.get(o.id) || 0) > m) continue;
       const at = index.get(o.id);
       if (at === undefined) {
@@ -1449,7 +1493,8 @@ export function mountBoard(hostEl, { page, onExit }) {
     }
     if (changed) {
       const before = objects.length;
-      objects = objects.filter((o) => (tomb.get(o.id) || 0) <= (Number(o.m) || 0));
+      const editId = editing && editing.obj ? editing.obj.id : null;
+      objects = objects.filter((o) => o.id === editId || (tomb.get(o.id) || 0) <= (Number(o.m) || 0));
       if (objects.length !== before) changed = true;
       scheduleSave();
       ensureAssets();
@@ -1647,10 +1692,45 @@ export function mountBoard(hostEl, { page, onExit }) {
   let cursorPending = null;
   const syncSeen = [];
 
+  function editingIdNow() {
+    return editing && editing.obj ? editing.obj.id : null;
+  }
+
+  function sendEditing(id) {
+    if (!room || destroyed) return;
+    room.send('editing', {
+      from: me.id, name: me.name, id: id || null,
+      at: id && editing ? Number(editing.startedAt) || Date.now() : 0,
+    });
+  }
+
+  function peerEditing(id) {
+    if (!id) return null;
+    const now = Date.now();
+    for (const p of peers.values()) {
+      if (p.id === me.id || p.editingId !== id) continue;
+      if (now - p.lastSeen > 12000) continue;
+      return p;
+    }
+    return null;
+  }
+
+  function checkEditingConflict(p) {
+    if (!editing || !p || p.editingId !== editing.obj.id) return;
+    const mine = Number(editing.startedAt) || 0;
+    const theirs = Number(p.editingAt) || 0;
+    const lose = theirs > 0 && (theirs < mine || (theirs === mine && String(p.id) < String(me.id)));
+    if (lose) yieldEditor(p);
+    else sendEditing(editing.obj.id);
+  }
+
   function sendCursorNow(wx, wy) {
     if (!room || destroyed) return;
     cursorSentAtRef.t = performance.now();
-    room.send('cursor', { from: me.id, name: me.name, x: round2(wx), y: round2(wy) });
+    room.send('cursor', {
+      from: me.id, name: me.name, x: round2(wx), y: round2(wy),
+      edit: editingIdNow(), editAt: editing ? Number(editing.startedAt) || 0 : 0,
+    });
   }
 
   function sendCursor(wx, wy) {
@@ -1686,13 +1766,13 @@ export function mountBoard(hostEl, { page, onExit }) {
   }
 
   function sendHello(reply = false) {
-    if (room && !destroyed) room.send('hello', { from: me.id, name: me.name, reply });
+    if (room && !destroyed) room.send('hello', { from: me.id, name: me.name, reply, edit: editingIdNow(), editAt: editing ? Number(editing.startedAt) || 0 : 0 });
   }
 
   function ensurePeer(id, name) {
     let p = peers.get(id);
     if (!p) {
-      p = { id, name: cleanName(name), color: colorForUser(id), lastSeen: Date.now(), cursor: null, el: null };
+      p = { id, name: cleanName(name), color: colorForUser(id), lastSeen: Date.now(), cursor: null, el: null, editingId: null, editingAt: 0 };
       peers.set(id, p);
     } else if (name) {
       const next = cleanName(name);
@@ -1800,8 +1880,12 @@ export function mountBoard(hostEl, { page, onExit }) {
     const known = peers.has(from);
     const p = ensurePeer(from, data.name);
     p.lastSeen = Date.now();
+    p.editingId = typeof data.edit === 'string' && data.edit ? data.edit : null;
+    p.editingAt = Number(data.editAt) || 0;
     if (!known && !data.reply) sendHello(true);
     if (!known) updateOnline();
+    if (p.editingId) checkEditingConflict(p);
+    requestDraw();
   }
 
   function handleRoomEvent(name, data) {
@@ -1816,6 +1900,11 @@ export function mountBoard(hostEl, { page, onExit }) {
       if (!from || from === me.id) return;
       const p = ensurePeer(from, data.name);
       p.lastSeen = Date.now();
+      if (data.edit !== undefined) {
+        p.editingId = typeof data.edit === 'string' && data.edit ? data.edit : null;
+        p.editingAt = Number(data.editAt) || 0;
+        if (p.editingId) checkEditingConflict(p);
+      }
       if (data.gone) {
         p.cursor = null;
         if (p.el) {
@@ -1826,6 +1915,14 @@ export function mountBoard(hostEl, { page, onExit }) {
         p.cursor = { x: Number(data.x) || 0, y: Number(data.y) || 0 };
         positionCursor(p);
       }
+    } else if (name === 'editing') {
+      if (!from || from === me.id) return;
+      const p = ensurePeer(from, data.name);
+      p.lastSeen = Date.now();
+      p.editingId = typeof data.id === 'string' && data.id ? data.id : null;
+      p.editingAt = Number(data.at) || 0;
+      if (p.editingId) checkEditingConflict(p);
+      requestDraw();
     } else if (name === 'hello') {
       handleHello(from, data);
     } else if (name === 'bye') {
@@ -1918,11 +2015,51 @@ export function mountBoard(hostEl, { page, onExit }) {
     editor.dataset.tool = tool;
   }
 
+  function currentTextTarget() {
+    if (editing && editing.obj && editing.obj.t === 'text') return editing.obj;
+    if (tool === 'select' && selectedIds.size === 1) {
+      const o = objById(Array.from(selectedIds)[0]);
+      if (o && o.t === 'text') return o;
+    }
+    return null;
+  }
+
+  function applyTextProps(o, patch, preSnap) {
+    if (!o || o.t !== 'text') return;
+    if (preSnap) remember(preSnap);
+    if (patch.size != null) o.size = clamp(Number(patch.size) || 22, 8, 160);
+    if (patch.font !== undefined) {
+      const fam = cleanFontFamily(patch.font);
+      if (fam) o.font = fam;
+      else delete o.font;
+    }
+    if (editing && editing.obj === o) {
+      editing.changed = true;
+      if (editing.inputEl) {
+        if (patch.size != null) editing.inputEl.style.fontSize = `${o.size}px`;
+        if (patch.font !== undefined) editing.inputEl.style.fontFamily = textFontFamily(o.font);
+        autoGrow(editing.inputEl);
+      }
+      if (editing.refreshHandles) editing.refreshHandles();
+      afterEdit(o);
+    } else {
+      o.m = Date.now();
+      setLocalObject(o);
+      broadcastOp({ k: 'put', o });
+      scheduleSave();
+      requestDraw();
+    }
+  }
+
   function updateProps() {
     const isShape = SHAPE_KINDS.has(tool);
     const showColors = ['pen', 'highlighter', 'text', 'note'].includes(tool) || isShape;
     const showSizes = ['pen', 'highlighter', 'eraser', 'text'].includes(tool) || isShape;
-    if (!showColors && !showSizes) {
+    const editText = editing && editing.obj && editing.obj.t === 'text' ? editing.obj : null;
+    const selText = tool === 'select' && selectedIds.size === 1 ? objById(Array.from(selectedIds)[0]) : null;
+    const textTarget = editText || (selText && selText.t === 'text' ? selText : null);
+    const showText = tool === 'text' || !!textTarget;
+    if (!showColors && !showSizes && !showText) {
       propsEl.hidden = true;
       propsEl.innerHTML = '';
       return;
@@ -1944,6 +2081,11 @@ export function mountBoard(hostEl, { page, onExit }) {
         const dot = tool === 'text' ? String(s) : `<span class="wb-dot" style="width:${Math.min(16, 5 + i * 3.5)}px;height:${Math.min(16, 5 + i * 3.5)}px"></span>`;
         return `<button type="button" class="wb-size${i === sizeIdx ? ' is-active' : ''}" data-size="${i}" title="${s}px">${dot}</button>`;
       }).join('')}</div>`;
+    }
+    if (showText) {
+      const sizeVal = Math.round(Number(textTarget ? textTarget.size : textSize) || 22);
+      const fontVal = textTarget ? (textTarget.font || '') : textFont;
+      html += `<div class="wb-text-fields"><label class="wb-field"><span>Size</span><input class="wb-input" type="number" data-text-size min="8" max="160" step="1" value="${sizeVal}" aria-label="Font size"></label><label class="wb-field"><span>Font</span><input class="wb-input" type="text" data-text-font list="wb-font-list" maxlength="60" value="${esc(fontVal)}" placeholder="Default" spellcheck="false" autocomplete="off" aria-label="Font family"></label><datalist id="wb-font-list">${FONT_CHOICES.map((f) => `<option value="${esc(f)}"></option>`).join('')}</datalist></div>`;
     }
     propsEl.innerHTML = html;
   }
@@ -1972,8 +2114,57 @@ export function mountBoard(hostEl, { page, onExit }) {
     const sb = e.target.closest('[data-size]');
     if (sb) {
       sizeIdx = Number(sb.dataset.size) || 0;
+      if (tool === 'text') {
+        textSize = TEXT_SIZES[sizeIdx] || textSize;
+        const t = currentTextTarget();
+        if (t) applyTextProps(t, { size: textSize }, null);
+      }
       updateProps();
       requestDraw();
+    }
+  });
+
+  let textFieldPre = null;
+  propsEl.addEventListener('focusin', (e) => {
+    if (e.target.closest('[data-text-size], [data-text-font]')) {
+      const t = currentTextTarget();
+      textFieldPre = t && !(editing && editing.obj === t) ? JSON.stringify(serialize()) : null;
+    }
+  });
+  propsEl.addEventListener('input', (e) => {
+    const fontEl = e.target.closest('[data-text-font]');
+    if (fontEl) {
+      textFont = cleanFontFamily(fontEl.value);
+      if (editing && editing.obj && editing.obj.t === 'text') applyTextProps(editing.obj, { font: textFont }, null);
+      return;
+    }
+    const sizeEl = e.target.closest('[data-text-size]');
+    if (sizeEl && editing && editing.obj && editing.obj.t === 'text') {
+      const v = Number(sizeEl.value);
+      if (Number.isFinite(v)) {
+        textSize = clamp(Math.round(v), 8, 160);
+        applyTextProps(editing.obj, { size: textSize }, null);
+      }
+    }
+  });
+  propsEl.addEventListener('change', (e) => {
+    const sizeEl = e.target.closest('[data-text-size]');
+    if (sizeEl) {
+      const v = clamp(Math.round(Number(sizeEl.value) || textSize), 8, 160);
+      sizeEl.value = String(v);
+      textSize = v;
+      const t = currentTextTarget();
+      if (t) applyTextProps(t, { size: v }, textFieldPre);
+      textFieldPre = null;
+      return;
+    }
+    const fontEl = e.target.closest('[data-text-font]');
+    if (fontEl) {
+      textFont = cleanFontFamily(fontEl.value);
+      fontEl.value = textFont;
+      const t = currentTextTarget();
+      if (t) applyTextProps(t, { font: textFont }, textFieldPre);
+      textFieldPre = null;
     }
   });
 
@@ -2130,27 +2321,48 @@ export function mountBoard(hostEl, { page, onExit }) {
     if (selectedIds.size === 1) {
       const sel = objById(Array.from(selectedIds)[0]);
       if (sel && nearResizeHandle(sel, sp.sx, sp.sy, 16)) {
+        if (peerEditing(sel.id)) {
+          toast(`${peerEditing(sel.id).name} is editing this.`, { type: 'info', duration: 2200 });
+          return;
+        }
         interaction = {
-          type: 'resize', obj: sel, start: w, origW: sel.w, origH: sel.h, origX: sel.x, origY: sel.y,
-          origScale: Number(sel.sc) || 1,
+          type: 'resize', obj: sel, start: w, origW: sel.w, origH: objHeight(sel), origX: sel.x, origY: sel.y,
+          origScale: Number(sel.sc) || 1, origSize: Number(sel.size) || 22,
           preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
         };
         return;
       }
     }
-    const side = codeSideHit(w);
+    const side = sideHit(w);
     if (side) {
+      const lock = peerEditing(side.obj.id);
+      if (lock) {
+        toast(`${lock.name} is editing this.`, { type: 'info', duration: 2200 });
+        return;
+      }
       selectedIds.clear();
       selectedIds.add(side.obj.id);
       interaction = {
-        type: 'resize', obj: side.obj, start: w, origW: side.obj.w, origH: side.obj.h, origX: side.obj.x, origY: side.obj.y,
-        origScale: Number(side.obj.sc) || 1, codeSide: side.side,
+        type: 'resize', obj: side.obj, start: w, origW: side.obj.w, origH: objHeight(side.obj), origX: side.obj.x, origY: side.obj.y,
+        origScale: Number(side.obj.sc) || 1, origSize: Number(side.obj.size) || 22, codeSide: side.side,
         preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
       };
+      updateProps();
       requestDraw();
       return;
     }
     const hit = hitTest(w.x, w.y);
+    if (hit) {
+      const lock = peerEditing(hit.id);
+      if (lock) {
+        selectedIds.clear();
+        selectedIds.add(hit.id);
+        updateProps();
+        requestDraw();
+        toast(`${lock.name} is editing this.`, { type: 'info', duration: 2200 });
+        return;
+      }
+    }
     if (!hit) {
       if (!e.shiftKey) selectedIds.clear();
       interaction = {
@@ -2221,7 +2433,22 @@ export function mountBoard(hostEl, { page, onExit }) {
     }
     o.m = Date.now();
     if (o.t === 'text') {
-      o.w = clamp(Math.round(it.origW + dx), 90, 2400);
+      if (it.codeSide === 'left') {
+        const nw = clamp(Math.round(it.origW - dx), 90, 2400);
+        o.w = nw;
+        o.x = round2(it.origX + (it.origW - nw));
+      } else if (it.codeSide === 'right') {
+        o.w = clamp(Math.round(it.origW + dx), 90, 2400);
+      } else {
+        const rw = (it.origW + dx) / Math.max(1, it.origW);
+        const rh = (it.origH + dy) / Math.max(1, it.origH);
+        const os = Number(it.origSize) || 22;
+        const minF = Math.max(8 / os, 90 / Math.max(1, it.origW));
+        const maxF = Math.min(160 / os, 2400 / Math.max(1, it.origW));
+        const factor = clamp((rw + rh) / 2, Math.min(minF, maxF), maxF);
+        o.size = clamp(Math.round(os * factor * 10) / 10, 8, 160);
+        o.w = clamp(Math.round(it.origW * factor), 90, 2400);
+      }
     } else if (o.t === 'note') {
       o.w = clamp(Math.round(it.origW + dx), 130, 1400);
       o.h = clamp(Math.round(it.origH + dy), 100, 1400);
@@ -2333,8 +2560,8 @@ export function mountBoard(hostEl, { page, onExit }) {
         const sel = objById(Array.from(selectedIds)[0]);
         if (sel && sel === edObj && canResize(sel)) onHandle = nearResizeHandle(sel, lp.sx, lp.sy, 16);
       }
-      if (!onHandle && edObj && edObj.t === 'code' && tool === 'select') {
-        const side = codeSideHit(pointerWorld(e));
+      if (!onHandle && edObj && (edObj.t === 'code' || edObj.t === 'text') && tool === 'select') {
+        const side = sideHit(pointerWorld(e));
         if (side && side.obj && side.obj.id === edObj.id) keepSide = side.side;
       }
       closeEditor();
@@ -2369,8 +2596,8 @@ export function mountBoard(hostEl, { page, onExit }) {
       const sel = selectedObjects()[0];
       if (sel && canResize(sel)) {
         interaction = {
-          type: 'resize', obj: sel, start: w, origW: sel.w, origH: sel.h, origX: sel.x, origY: sel.y,
-          origScale: Number(sel.sc) || 1,
+          type: 'resize', obj: sel, start: w, origW: sel.w, origH: objHeight(sel), origX: sel.x, origY: sel.y,
+          origScale: Number(sel.sc) || 1, origSize: Number(sel.size) || 22,
           preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
         };
         if (keepSide) interaction.codeSide = keepSide;
@@ -2402,7 +2629,7 @@ export function mountBoard(hostEl, { page, onExit }) {
         if (sel && nearResizeHandle(sel, lp.sx, lp.sy, 16)) want = 'nwse-resize';
       }
       if (want !== 'nwse-resize') {
-        if (codeSideHit(w)) want = 'ew-resize';
+        if (sideHit(w)) want = 'ew-resize';
         else {
           const hover = hitTest(w.x, w.y);
           if (hover && hover.t === 'code') want = 'text';
@@ -2423,7 +2650,12 @@ export function mountBoard(hostEl, { page, onExit }) {
       cam.y = interaction.camY - dy / cam.zoom;
       requestDraw();
     } else if (interaction.type === 'draw') {
-      appendDrawPoint(e);
+      const evs = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
+      if (evs && evs.length) {
+        for (const ce of evs) appendDrawPoint(ce);
+      } else {
+        appendDrawPoint(e);
+      }
     } else if (interaction.type === 'erase') {
       eraseAt(w);
     } else if (interaction.type === 'shape') {
@@ -2470,17 +2702,28 @@ export function mountBoard(hostEl, { page, onExit }) {
         openEditor(target, {});
       }
     }
+    updateProps();
     requestDraw();
   }
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', endPointer);
-  canvas.addEventListener('pointerleave', () => {
+  canvas.addEventListener('pointerleave', (e) => {
     canvas.style.cursor = '';
-    if (!interaction) sendCursorLeave();
+    if (!interaction && (!e.relatedTarget || !editor.contains(e.relatedTarget))) sendCursorLeave();
     if (eraserCursor) {
       eraserCursor = null;
       requestDraw();
     }
+  });
+  editor.addEventListener('pointermove', (e) => {
+    if (destroyed || e.target === canvas) return;
+    if (e.pointerType === 'touch' && !interaction) return;
+    const lp = localPos(e);
+    const w = toWorld(lp.sx, lp.sy);
+    sendCursor(w.x, w.y);
+  });
+  editor.addEventListener('pointerleave', () => {
+    if (!interaction) sendCursorLeave();
   });
 
   canvas.addEventListener('wheel', (e) => {
@@ -2544,10 +2787,12 @@ export function mountBoard(hostEl, { page, onExit }) {
     const preSnap = JSON.stringify(serialize());
     const obj = {
       id: uid('tx'), t: 'text', x: round2(w.x), y: round2(w.y), w: 340,
-      text: '', color, size: TEXT_SIZES[sizeIdx], m: Date.now(),
+      text: '', color, size: clamp(Number(textSize) || 22, 8, 160), m: Date.now(),
     };
+    if (textFont) obj.font = textFont;
     setLocalObject(obj);
     selectOnly(obj.id);
+    setTool('select');
     requestDraw();
     openEditor(obj, { isNew: true, preSnap });
   }
@@ -2581,6 +2826,13 @@ export function mountBoard(hostEl, { page, onExit }) {
   }
 
   function openEditor(obj, opts = {}) {
+    if (obj && obj.id) {
+      const lock = peerEditing(obj.id);
+      if (lock) {
+        toast(`${lock.name} is editing this.`, { type: 'info', duration: 2200 });
+        return;
+      }
+    }
     if (editing) closeEditor();
     const wrap = document.createElement('div');
     wrap.className = 'wb-edit';
@@ -2595,10 +2847,16 @@ export function mountBoard(hostEl, { page, onExit }) {
     let codeLeftEl = null;
     let codeRightEl = null;
     if (obj.t === 'text') {
+      const size = clamp(Number(obj.size) || 22, 8, 160);
       wrap.style.left = `${(obj.x - cam.x) * cam.zoom}px`;
       wrap.style.top = `${(obj.y - cam.y) * cam.zoom}px`;
-      wrap.innerHTML = `<textarea class="wb-edit-text" spellcheck="false" style="width:${Math.max(80, obj.w)}px;font-size:${Number(obj.size) || 22}px;line-height:1.35;color:${esc(obj.color)}" aria-label="Edit text"></textarea>`;
+      wrap.innerHTML = `<textarea class="wb-edit-text" spellcheck="false" aria-label="Edit text"></textarea>`;
       inputEl = wrap.querySelector('textarea');
+      inputEl.style.width = `${Math.max(80, obj.w)}px`;
+      inputEl.style.fontSize = `${size}px`;
+      inputEl.style.lineHeight = '1.35';
+      inputEl.style.color = obj.color;
+      inputEl.style.fontFamily = textFontFamily(obj.font);
       inputEl.value = obj.text || '';
       autoGrow(inputEl);
     } else if (obj.t === 'note') {
@@ -2707,9 +2965,14 @@ export function mountBoard(hostEl, { page, onExit }) {
     }
     if (!inputEl) return;
     overlayEl.appendChild(wrap);
-    editing = { obj, inputEl, wrap, isNew, preSnap, changed: false };
-    if (obj.t === 'code') {
-      const startCodeResize = (e, side) => {
+    editing = {
+      obj, inputEl, wrap, isNew, preSnap, changed: false,
+      startedAt: Date.now(), orig: isNew ? null : JSON.parse(JSON.stringify(obj)),
+    };
+    sendEditing(obj.id);
+    updateProps();
+    if (obj.t === 'code' || obj.t === 'text') {
+      const startEditResize = (e, side) => {
         if (e.button !== 0 && e.pointerType !== 'pen') return;
         e.preventDefault();
         e.stopPropagation();
@@ -2725,30 +2988,29 @@ export function mountBoard(hostEl, { page, onExit }) {
         }
         const w = pointerWorld(e);
         interaction = {
-          type: 'resize', obj: sel, start: w, origW: sel.w, origH: sel.h, origX: sel.x, origY: sel.y,
-          origScale: Number(sel.sc) || 1,
+          type: 'resize', obj: sel, start: w, origW: sel.w, origH: objHeight(sel), origX: sel.x, origY: sel.y,
+          origScale: Number(sel.sc) || 1, origSize: Number(sel.size) || 22,
           preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
         };
         if (side) interaction.codeSide = side;
         requestDraw();
       };
-      codeHandleEl = document.createElement('div');
-      codeHandleEl.className = 'wb-edit-resize';
-      codeHandleEl.setAttribute('aria-hidden', 'true');
-      wrap.appendChild(codeHandleEl);
-      placeEditHandle(codeHandleEl, obj);
-      codeHandleEl.addEventListener('pointerdown', (e) => startCodeResize(e, null));
-      codeLeftEl = document.createElement('div');
-      codeLeftEl.className = 'wb-edit-resize-side';
-      codeLeftEl.setAttribute('aria-hidden', 'true');
-      wrap.appendChild(codeLeftEl);
-      codeLeftEl.addEventListener('pointerdown', (e) => startCodeResize(e, 'left'));
-      codeRightEl = document.createElement('div');
-      codeRightEl.className = 'wb-edit-resize-side';
-      codeRightEl.setAttribute('aria-hidden', 'true');
-      wrap.appendChild(codeRightEl);
-      codeRightEl.addEventListener('pointerdown', (e) => startCodeResize(e, 'right'));
-      placeEditSideHandles(codeLeftEl, codeRightEl, obj);
+      const makeHandle = (cls, side) => {
+        const el = document.createElement('div');
+        el.className = cls;
+        el.setAttribute('aria-hidden', 'true');
+        wrap.appendChild(el);
+        el.addEventListener('pointerdown', (e) => startEditResize(e, side));
+        return el;
+      };
+      codeHandleEl = makeHandle('wb-edit-resize', null);
+      codeLeftEl = makeHandle('wb-edit-resize-side', 'left');
+      codeRightEl = makeHandle('wb-edit-resize-side', 'right');
+      editing.refreshHandles = () => {
+        placeEditHandle(codeHandleEl, obj);
+        placeEditSideHandles(codeLeftEl, codeRightEl, obj);
+      };
+      editing.refreshHandles();
     }
 
     inputEl.addEventListener('input', () => {
@@ -2760,7 +3022,10 @@ export function mountBoard(hostEl, { page, onExit }) {
         if (codeRender) codeRender();
       } else {
         obj.text = inputEl.value;
-        if (obj.t === 'text') autoGrow(inputEl);
+        if (obj.t === 'text') {
+          autoGrow(inputEl);
+          if (editing.refreshHandles) editing.refreshHandles();
+        }
       }
       afterEdit(obj);
     });
@@ -2789,7 +3054,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     inputEl.addEventListener('blur', () => {
       setTimeout(() => {
         if (!editing || editing.obj !== obj) return;
-        if (!wrap.contains(document.activeElement)) closeEditor();
+        if (!wrap.contains(document.activeElement) && !propsEl.contains(document.activeElement)) closeEditor();
       }, 130);
     });
     wrap.addEventListener('mousedown', (e) => {
@@ -2797,9 +3062,16 @@ export function mountBoard(hostEl, { page, onExit }) {
       if (e.target === wrap) e.preventDefault();
     });
     wrap.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+    if (obj.t === 'text') {
+      try {
+        inputEl.focus({ preventScroll: true });
+      } catch {
+        /* ignore */
+      }
+    }
     requestAnimationFrame(() => {
       if (!editing || editing.obj !== obj) return;
-      inputEl.focus();
+      inputEl.focus({ preventScroll: true });
       const end = inputEl.value.length;
       try {
         inputEl.setSelectionRange(end, end);
@@ -2820,6 +3092,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     } catch {
       /* ignore */
     }
+    sendEditing(null);
     if (o.t === 'code') o.h = codeRequiredHeight(o);
     const emptyText = o.t === 'text' && !String(o.text || '').trim();
     if (emptyText) {
@@ -2834,6 +3107,45 @@ export function mountBoard(hostEl, { page, onExit }) {
     }
     if (objById(o.id)) selectedIds.add(o.id);
     else selectedIds.delete(o.id);
+    updateProps();
+    requestDraw();
+  }
+
+  function yieldEditor(peer) {
+    if (!editing) return;
+    const cur = editing;
+    editing = null;
+    try {
+      cur.wrap.remove();
+    } catch {
+      /* ignore */
+    }
+    const idx = objects.findIndex((o) => o.id === cur.obj.id);
+    if (cur.isNew) {
+      if (idx >= 0) objects.splice(idx, 1);
+      selectedIds.delete(cur.obj.id);
+    } else if (cur.orig && idx >= 0) {
+      objects[idx] = cur.orig;
+    }
+    if (!objById(cur.obj.id)) selectedIds.delete(cur.obj.id);
+    sendEditing(null);
+    updateProps();
+    toast(`${peer && peer.name ? peer.name : 'Another user'} is editing this.`, { type: 'info', duration: 2200 });
+    requestDraw();
+  }
+
+  function discardEditor() {
+    if (!editing) return;
+    const cur = editing;
+    editing = null;
+    try {
+      cur.wrap.remove();
+    } catch {
+      /* ignore */
+    }
+    selectedIds.delete(cur.obj.id);
+    sendEditing(null);
+    updateProps();
     requestDraw();
   }
 
@@ -2843,6 +3155,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     pushHistory();
     removeIds(ids, Date.now(), true);
     scheduleSave();
+    updateProps();
   }
 
   function duplicateSelected() {
@@ -2874,6 +3187,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       selectedIds.add(copy.id);
     }
     scheduleSave();
+    updateProps();
     requestDraw();
   }
 

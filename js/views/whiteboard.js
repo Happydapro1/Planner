@@ -6,7 +6,7 @@ import { openAuthModal } from '../account.js?v=21';
 import { icon, pageHead, toast, confirmDialog, promptDialog } from '../ui.js';
 import { esc } from '../util.js';
 import * as api from '../whiteboard/api.js?v=2';
-import { mountBoard } from '../whiteboard/board.js?v=22';
+import { mountBoard } from '../whiteboard/board.js?v=23';
 
 let userId = '';
 let pages = [];

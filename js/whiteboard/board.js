@@ -21,7 +21,7 @@ const ERASER_SIZES = [10, 18, 30, 46];
 const ZOOM_STEP = 1.5;
 const WHEEL_ZOOM = 0.008;
 const CODE_MIN_W = 200;
-const OBJECT_TYPES = new Set(['stroke', 'text', 'note', 'rect', 'ellipse', 'triangle', 'diamond', 'pentagon', 'hexagon', 'star', 'line', 'arrow', 'doubleArrow', 'code', 'img']);
+const OBJECT_TYPES = new Set(['stroke', 'text', 'note', 'rect', 'ellipse', 'triangle', 'diamond', 'pentagon', 'hexagon', 'star', 'line', 'arrow', 'doubleArrow', 'code', 'img', 'calendar', 'sticker']);
 const CLOSED_SHAPES = new Set(['rect', 'ellipse', 'triangle', 'diamond', 'pentagon', 'hexagon', 'star']);
 const SHAPES = [
   ['rect', 'Rectangle', '<rect x="4" y="5" width="16" height="14" rx="1.5"/>'],
@@ -37,6 +37,9 @@ const SHAPES = [
 ];
 const SHAPE_KINDS = new Set(SHAPES.map((s) => s[0]));
 const SHAPES_ICON = '<rect x="3" y="3" width="8" height="8" rx="1.5"/><circle cx="17" cy="7" r="4"/><path d="M7 13l4.5 8h-9L7 13z"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>';
+const WIDGETS_ICON = '<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><path d="M17 13v8M13 17h8"/>';
+const STICKERS = ['⭐', '❤️', '😀', '🔥', '👍', '🎉', '✅', '💡', '📌', '⚠️'];
+const STICKER_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif';
 const svgIcon = (paths) => `<span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg></span>`;
 const USER_COLORS = ['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#06b6d4', '#8b5cf6', '#ef4444', '#14b8a6'];
 const FONT_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif';
@@ -48,6 +51,7 @@ function textFontFamily(family) {
   const fam = cleanFontFamily(family);
   return fam ? `"${fam}", ${FONT_STACK}` : FONT_STACK;
 }
+const STICKER_ICON = '<circle cx="12" cy="12" r="8.5"/><path d="M8.2 13.5c1 1.3 2.3 2 3.8 2s2.8-.7 3.8-2"/><circle cx="9" cy="9.8" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="9.8" r="1" fill="currentColor" stroke="none"/>';
 const TOOL_BUTTONS = [
   ['select', 'Select', 'V', 'cursor'],
   ['hand', 'Move canvas', 'H', 'hand'],
@@ -57,9 +61,15 @@ const TOOL_BUTTONS = [
   ['text', 'Text', 'T', 'text'],
   ['note', 'Sticky note', 'N', 'note'],
   ['shapes', 'Shapes', 'S', 'shapes'],
-  ['code', 'Code block', 'C', 'code'],
-  ['image', 'Add image', '', 'image'],
-  ['pdf', 'Import PDF', '', 'pdf'],
+  ['widgets', 'Widgets', '', 'widgets'],
+];
+const TOOL_IDS = new Set([...TOOL_BUTTONS.map((b) => b[0]), 'code']);
+const WIDGET_ITEMS = [
+  ['code', 'Code block', icon('code')],
+  ['calendar', 'Calendar', icon('calendar')],
+  ['sticker', 'Sticker', svgIcon(STICKER_ICON)],
+  ['image', 'Image', icon('image')],
+  ['pdf', 'PDF', icon('pdf')],
 ];
 
 function fontFor(weight, size, family) {
@@ -204,12 +214,17 @@ export function mountBoard(hostEl, { page, onExit }) {
       </div>
       <div class="wb-props" data-wb-props hidden></div>
       <div class="wb-tools" role="toolbar" aria-label="Whiteboard tools">
-        ${TOOL_BUTTONS.map(([id, label, key, ico]) => id === 'shapes'
-    ? `<button type="button" class="wb-tool" data-tool="shapes" title="${label}${key ? ` (${key})` : ''}" aria-label="${label}" aria-haspopup="true" aria-expanded="false">${svgIcon(SHAPES_ICON)}</button>`
-    : `<button type="button" class="wb-tool" data-tool="${id}" title="${label}${key ? ` (${key})` : ''}" aria-label="${label}">${icon(ico)}</button>`).join('')}
+        ${TOOL_BUTTONS.map(([id, label, key, ico]) => {
+          if (id === 'shapes') return `<button type="button" class="wb-tool" data-tool="shapes" title="${label}${key ? ` (${key})` : ''}" aria-label="${label}" aria-haspopup="true" aria-expanded="false">${svgIcon(SHAPES_ICON)}</button>`;
+          if (id === 'widgets') return `<button type="button" class="wb-tool" data-tool="widgets" title="Widgets" aria-label="Widgets" aria-haspopup="true" aria-expanded="false">${svgIcon(WIDGETS_ICON)}</button>`;
+          return `<button type="button" class="wb-tool" data-tool="${id}" title="${label}${key ? ` (${key})` : ''}" aria-label="${label}">${icon(ico)}</button>`;
+        }).join('')}
       </div>
       <div class="wb-shapes-menu" data-shape-menu role="menu" aria-label="Shapes" hidden>
         ${SHAPES.map(([id, label, svg]) => `<button type="button" class="wb-shape-item" data-shape="${id}" title="${label}" aria-label="${label}" role="menuitem">${svgIcon(svg)}<span>${label}</span></button>`).join('')}
+      </div>
+      <div class="wb-shapes-menu wb-widgets-menu" data-widget-menu role="menu" aria-label="Widgets" hidden>
+        ${WIDGET_ITEMS.map(([id, label, icoMarkup]) => `<button type="button" class="wb-shape-item" data-widget="${id}" role="menuitem" title="${label}" aria-label="${label}">${icoMarkup}<span>${label}</span></button>`).join('')}
       </div>
       <div class="wb-zoom">
         <button type="button" data-zoom-out title="Zoom out" aria-label="Zoom out">${icon('zoomOut')}</button>
@@ -237,6 +252,8 @@ export function mountBoard(hostEl, { page, onExit }) {
   const menuEl = editor.querySelector('[data-wb-menu]');
   const shapeMenuEl = editor.querySelector('[data-shape-menu]');
   const shapesBtn = toolsEl.querySelector('[data-tool="shapes"]');
+  const widgetMenuEl = editor.querySelector('[data-widget-menu]');
+  const widgetsBtn = toolsEl.querySelector('[data-tool="widgets"]');
   const imgInput = editor.querySelector('[data-wb-img]');
   const pdfInput = editor.querySelector('[data-wb-pdf]');
   const undoBtn = editor.querySelector('[data-wb-undo]');
@@ -310,8 +327,15 @@ export function mountBoard(hostEl, { page, onExit }) {
         if (obj.chain != null) obj.chain = String(obj.chain).slice(0, 80);
         obj.ci = clamp(n(obj.ci, 0), 0, 999);
         obj.cn = clamp(n(obj.cn, 0), 0, 999);
-        if (obj.frame) obj.frame = true;
+        if (obj.frame)         obj.frame = true;
         else delete obj.frame;
+      } else if (obj.t === 'calendar') {
+        obj.w = clamp(n(obj.w, 300), 200, 1200);
+        obj.h = clamp(n(obj.h, 300), 180, 1200);
+      } else if (obj.t === 'sticker') {
+        obj.w = clamp(n(obj.w, 120), 40, 800);
+        obj.h = clamp(n(obj.h, 120), 40, 800);
+        obj.emoji = STICKERS.includes(obj.emoji) ? obj.emoji : STICKERS[0];
       } else {
         obj.w = n(obj.w);
         obj.h = n(obj.h);
@@ -494,7 +518,7 @@ export function mountBoard(hostEl, { page, onExit }) {
   function canResize(o) {
     if (!o) return false;
     if (o.t === 'img' && o.chain && chainMembers(o).length > 1) return false;
-    return o.t === 'img' || o.t === 'note' || o.t === 'code' || o.t === 'text';
+    return o.t === 'img' || o.t === 'note' || o.t === 'code' || o.t === 'text' || o.t === 'calendar' || o.t === 'sticker';
   }
 
   function nearResizeHandle(o, sx, sy, radius = 16) {
@@ -565,7 +589,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       const lines = textLines(o);
       return { x: o.x, y: o.y, w: Math.max(40, Number(o.w) || 320), h: Math.max(size, lines.length * size * 1.35) };
     }
-    if (o.t === 'note' || o.t === 'img' || o.t === 'code') {
+    if (o.t === 'note' || o.t === 'img' || o.t === 'code' || o.t === 'calendar' || o.t === 'sticker') {
       return { x: o.x, y: o.y, w: o.w, h: o.h };
     }
     return {
@@ -675,6 +699,112 @@ export function mountBoard(hostEl, { page, onExit }) {
       c.fillText(lines[i], o.x + 14, y);
       y += lh;
     }
+  }
+
+  function drawCalendar(c, o) {
+    const w = Math.max(180, Number(o.w) || 300);
+    const h = Math.max(160, Number(o.h) || 300);
+    const x = o.x;
+    const y = o.y;
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth();
+    const today = now.getDate();
+    const rad = Math.min(16, Math.max(8, Math.min(w, h) * 0.055));
+    c.save();
+    c.shadowColor = 'rgba(15,23,42,0.16)';
+    c.shadowBlur = 18;
+    c.shadowOffsetY = 6;
+    c.fillStyle = '#ffffff';
+    rr(c, x, y, w, h, rad);
+    c.fill();
+    c.restore();
+    const headH = clamp(h * 0.19, 36, 64);
+    c.save();
+    rr(c, x, y, w, h, rad);
+    c.clip();
+    c.fillStyle = '#4f46e5';
+    c.fillRect(x, y, w, headH);
+    c.restore();
+    let monthName = '';
+    try {
+      monthName = now.toLocaleDateString(undefined, { month: 'long' });
+    } catch {
+      monthName = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][month];
+    }
+    c.save();
+    c.fillStyle = '#ffffff';
+    c.textAlign = 'left';
+    c.textBaseline = 'middle';
+    const titleSize = clamp(headH * 0.38, 12, 26);
+    c.font = fontFor(700, titleSize);
+    c.fillText(`${monthName} ${year}`, x + Math.max(10, w * 0.05), y + headH / 2 + 0.5);
+    const padX = Math.max(6, Math.min(14, w * 0.04));
+    const gridTop = y + headH + Math.max(4, h * 0.02);
+    const gridH = Math.max(60, h - headH - Math.max(8, h * 0.04));
+    const cellW = (w - padX * 2) / 7;
+    const cellH = gridH / 7;
+    const weekdays = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+    const small = clamp(cellH * 0.44, 7, 15);
+    const numSize = clamp(cellH * 0.48, 8, 18);
+    const first = new Date(year, month, 1);
+    const startDay = first.getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    c.font = fontFor(700, small);
+    c.fillStyle = '#94a3b8';
+    c.textAlign = 'center';
+    for (let i = 0; i < 7; i += 1) {
+      c.fillText(weekdays[i], x + padX + cellW * (i + 0.5), gridTop + cellH * 0.5);
+    }
+    c.font = fontFor(500, numSize);
+    for (let row = 0; row < 6; row += 1) {
+      for (let col = 0; col < 7; col += 1) {
+        const day = row * 7 + col - startDay + 1;
+        if (day < 1 || day > daysInMonth) continue;
+        const cx = x + padX + cellW * (col + 0.5);
+        const cy = gridTop + cellH * (row + 1.5);
+        const isToday = day === today;
+        if (isToday) {
+          c.fillStyle = '#4f46e5';
+          c.beginPath();
+          c.arc(cx, cy, Math.min(cellW, cellH) * 0.37, 0, Math.PI * 2);
+          c.fill();
+        }
+        c.fillStyle = isToday ? '#ffffff' : (col === 0 || col === 6 ? '#94a3b8' : '#334155');
+        c.fillText(String(day), cx, cy + 0.5);
+      }
+    }
+    c.strokeStyle = 'rgba(148,163,184,0.35)';
+    c.lineWidth = 1;
+    rr(c, x + 0.5, y + 0.5, w - 1, h - 1, rad);
+    c.stroke();
+    c.restore();
+  }
+
+  function drawSticker(c, o) {
+    const w = Math.max(40, Number(o.w) || 120);
+    const h = Math.max(40, Number(o.h) || 120);
+    const rad = Math.min(w, h) * 0.22;
+    c.save();
+    c.shadowColor = 'rgba(15,23,42,0.18)';
+    c.shadowBlur = Math.min(22, Math.max(8, Math.min(w, h) * 0.14));
+    c.shadowOffsetY = Math.min(9, Math.max(3, Math.min(w, h) * 0.05));
+    c.fillStyle = '#ffffff';
+    rr(c, o.x, o.y, w, h, rad);
+    c.fill();
+    c.restore();
+    c.strokeStyle = 'rgba(148,163,184,0.32)';
+    c.lineWidth = 1;
+    rr(c, o.x + 0.5, o.y + 0.5, w - 1, h - 1, rad);
+    c.stroke();
+    const glyph = STICKERS.includes(o.emoji) ? o.emoji : STICKERS[0];
+    const fs = Math.min(w, h) * 0.58;
+    c.save();
+    c.font = `${fs}px ${STICKER_FONT}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(glyph, o.x + w / 2, o.y + h / 2 + fs * 0.04);
+    c.restore();
   }
 
   function polygonPath(c, sides, cx, cy, rx, ry, rotation) {
@@ -953,6 +1083,8 @@ export function mountBoard(hostEl, { page, onExit }) {
     else if (o.t === 'note') drawNote(c, o);
     else if (o.t === 'code') drawCodeBlock(c, o);
     else if (o.t === 'img') drawImg(c, o);
+    else if (o.t === 'calendar') drawCalendar(c, o);
+    else if (o.t === 'sticker') drawSticker(c, o);
     else drawShape(c, o);
   }
 
@@ -1956,7 +2088,9 @@ export function mountBoard(hostEl, { page, onExit }) {
   function updateToolButtons() {
     toolsEl.querySelectorAll('[data-tool]').forEach((btn) => {
       const id = btn.dataset.tool;
-      const on = id === 'shapes' ? SHAPE_KINDS.has(tool) : id === tool;
+      const on = id === 'shapes' ? SHAPE_KINDS.has(tool)
+        : id === 'widgets' ? (tool === 'code' || !!(widgetMenuEl && !widgetMenuEl.hidden))
+        : id === tool;
       btn.classList.toggle('is-active', on);
     });
   }
@@ -1967,8 +2101,34 @@ export function mountBoard(hostEl, { page, onExit }) {
     if (shapesBtn) shapesBtn.setAttribute('aria-expanded', 'false');
   }
 
+  function closeWidgetMenu() {
+    if (!widgetMenuEl || widgetMenuEl.hidden) return;
+    widgetMenuEl.hidden = true;
+    if (widgetsBtn) widgetsBtn.setAttribute('aria-expanded', 'false');
+    updateToolButtons();
+  }
+
+  function openWidgetMenu() {
+    if (!widgetMenuEl) return;
+    closeShapeMenu();
+    closeMenu();
+    widgetMenuEl.hidden = false;
+    if (widgetsBtn) widgetsBtn.setAttribute('aria-expanded', 'true');
+    widgetMenuEl.querySelectorAll('[data-widget]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.widget === 'code' && tool === 'code');
+    });
+    updateToolButtons();
+  }
+
+  function toggleWidgetMenu() {
+    if (!widgetMenuEl) return;
+    if (widgetMenuEl.hidden) openWidgetMenu();
+    else closeWidgetMenu();
+  }
+
   function openShapeMenu() {
     if (!shapeMenuEl) return;
+    closeWidgetMenu();
     shapeMenuEl.hidden = false;
     if (shapesBtn) shapesBtn.setAttribute('aria-expanded', 'true');
     const cur = SHAPE_KINDS.has(tool) ? tool : lastShape;
@@ -1979,6 +2139,7 @@ export function mountBoard(hostEl, { page, onExit }) {
 
   function setTool(next) {
     canvas.style.cursor = '';
+    if (next === 'widgets') return;
     if (next === 'image') {
       imgInput.click();
       return;
@@ -2002,9 +2163,10 @@ export function mountBoard(hostEl, { page, onExit }) {
       openShapeMenu();
       return;
     }
-    if (!TOOL_BUTTONS.some((b) => b[0] === next) && !SHAPE_KINDS.has(next)) return;
+    if (!TOOL_IDS.has(next) && !SHAPE_KINDS.has(next)) return;
     if (editing) closeEditor();
     closeShapeMenu();
+    closeWidgetMenu();
     if (SHAPE_KINDS.has(next)) lastShape = next;
     tool = next;
     if (tool !== 'eraser') eraserCursor = null;
@@ -2055,10 +2217,11 @@ export function mountBoard(hostEl, { page, onExit }) {
     const showColors = ['pen', 'highlighter', 'text', 'note'].includes(tool) || isShape;
     const showSizes = ['pen', 'highlighter', 'eraser'].includes(tool) || isShape;
     const editText = editing && editing.obj && editing.obj.t === 'text' ? editing.obj : null;
-    const selText = tool === 'select' && selectedIds.size === 1 ? objById(Array.from(selectedIds)[0]) : null;
-    const textTarget = editText || (selText && selText.t === 'text' ? selText : null);
+    const selObj = tool === 'select' && selectedIds.size === 1 ? objById(Array.from(selectedIds)[0]) : null;
+    const textTarget = editText || (selObj && selObj.t === 'text' ? selObj : null);
+    const stickerTarget = selObj && selObj.t === 'sticker' ? selObj : null;
     const showText = tool === 'text' || !!textTarget;
-    if (!showColors && !showSizes && !showText) {
+    if (!showColors && !showSizes && !showText && !stickerTarget) {
       propsEl.hidden = true;
       propsEl.innerHTML = '';
       return;
@@ -2094,12 +2257,20 @@ export function mountBoard(hostEl, { page, onExit }) {
         <select class="wb-input wb-font-select" data-text-font aria-label="Font family" title="Font">${fontOptions}</select>
       </div>`;
     }
+    if (stickerTarget) {
+      html += `<div class="wb-sticker-picks" role="group" aria-label="Sticker">${STICKERS.map((em) => `<button type="button" class="wb-sticker-pick${em === stickerTarget.emoji ? ' is-active' : ''}" data-sticker="${em}" title="Use this sticker" aria-label="Use this sticker">${em}</button>`).join('')}</div>`;
+    }
     propsEl.innerHTML = html;
   }
 
   toolsEl.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-tool]');
-    if (btn) setTool(btn.dataset.tool);
+    if (!btn) return;
+    if (btn.dataset.tool === 'widgets') {
+      toggleWidgetMenu();
+      return;
+    }
+    setTool(btn.dataset.tool);
   });
 
   shapeMenuEl?.addEventListener('click', (e) => {
@@ -2110,7 +2281,34 @@ export function mountBoard(hostEl, { page, onExit }) {
     setTool(kind);
   });
 
+  widgetMenuEl?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-widget]');
+    if (!btn) return;
+    const id = btn.dataset.widget;
+    closeWidgetMenu();
+    if (id === 'code') setTool('code');
+    else if (id === 'image') setTool('image');
+    else if (id === 'pdf') setTool('pdf');
+    else if (id === 'calendar' || id === 'sticker') insertWidget(id);
+  });
+
   propsEl.addEventListener('click', (e) => {
+    const stk = e.target.closest('[data-sticker]');
+    if (stk) {
+      const sel = tool === 'select' && selectedIds.size === 1 ? objById(Array.from(selectedIds)[0]) : null;
+      if (sel && sel.t === 'sticker') {
+        const pre = JSON.stringify(serialize());
+        sel.emoji = STICKERS.includes(stk.dataset.sticker) ? stk.dataset.sticker : STICKERS[0];
+        sel.m = Date.now();
+        remember(pre);
+        setLocalObject(sel);
+        broadcastOp({ k: 'put', o: sel });
+        scheduleSave();
+        updateProps();
+        requestDraw();
+      }
+      return;
+    }
     const cb = e.target.closest('[data-color]');
     if (cb) {
       if (tool === 'note') noteColor = cb.dataset.color;
@@ -2471,6 +2669,12 @@ export function mountBoard(hostEl, { page, onExit }) {
     } else if (o.t === 'note') {
       o.w = clamp(Math.round(it.origW + dx), 130, 1400);
       o.h = clamp(Math.round(it.origH + dy), 100, 1400);
+    } else if (o.t === 'calendar') {
+      o.w = clamp(Math.round(it.origW + dx), 200, 1200);
+      o.h = clamp(Math.round(it.origH + dy), 180, 1200);
+    } else if (o.t === 'sticker') {
+      o.w = clamp(Math.round(it.origW + dx), 40, 800);
+      o.h = clamp(Math.max(40, Math.round(o.w * (it.origH / Math.max(1, it.origW)))), 40, 800);
     } else if (o.t === 'img') {
       o.w = clamp(Math.round(it.origW + dx), 60, 3200);
       o.h = Math.max(40, Math.round(o.w * (it.origH / it.origW)));
@@ -2589,6 +2793,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     }
     closeMenu();
     closeShapeMenu();
+    closeWidgetMenu();
     pointers.set(e.pointerId, { sx: e.clientX, sy: e.clientY });
     if (e.pointerType === 'touch' && pointers.size === 2) {
       cancelInteraction();
@@ -2842,6 +3047,30 @@ export function mountBoard(hostEl, { page, onExit }) {
     requestDraw();
     setTool('select');
     openEditor(obj, { isNew: true, preSnap });
+  }
+
+  function insertWidget(kind) {
+    const vp = viewportCenterWorld();
+    const jitter = (objects.length % 5) * 22;
+    let obj = null;
+    if (kind === 'sticker') {
+      obj = {
+        id: uid('st'), t: 'sticker', x: Math.round(vp.x - 60 + jitter), y: Math.round(vp.y - 60 + jitter),
+        w: 120, h: 120, emoji: STICKERS[0], m: Date.now(),
+      };
+    } else if (kind === 'calendar') {
+      obj = {
+        id: uid('ca'), t: 'calendar', x: Math.round(vp.x - 150 + jitter), y: Math.round(vp.y - 150 + jitter),
+        w: 300, h: 300, m: Date.now(),
+      };
+    }
+    if (!obj) return;
+    commitNewObjects([obj]);
+    selectOnly(obj.id);
+    setTool('select');
+    updateProps();
+    requestDraw();
+    toast(kind === 'sticker' ? 'Sticker added' : 'Calendar added', { type: 'success', duration: 1500 });
   }
 
   function openEditor(obj, opts = {}) {
@@ -3212,15 +3441,26 @@ export function mountBoard(hostEl, { page, onExit }) {
 
   /* ------------------------------------------------------------ images */
 
+  function imageMime(file) {
+    if (file && /^image\//i.test(file.type || '')) return file.type.toLowerCase();
+    const m = /\.([a-z0-9]+)$/i.exec((file && file.name) || '');
+    const ext = m ? m[1].toLowerCase() : '';
+    if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg';
+    if (ext === 'png' || ext === 'gif' || ext === 'webp' || ext === 'bmp' || ext === 'avif') return `image/${ext}`;
+    return '';
+  }
+
   async function imageToJpeg(file) {
-    if (!file || !/^image\//i.test(file.type || '')) throw new Error('Choose an image file (PNG, JPG, GIF or WebP).');
+    const mime = imageMime(file);
+    if (!file || !mime) throw new Error('Choose an image file (PNG, JPG, GIF or WebP).');
     if (file.size > 20 * 1024 * 1024) throw new Error('That image is too large. Use an image under 20 MB.');
-    const url = await new Promise((resolve, reject) => {
+    const rawUrl = await new Promise((resolve, reject) => {
       const fr = new FileReader();
       fr.onload = () => resolve(String(fr.result || ''));
       fr.onerror = () => reject(new Error('Could not read the image.'));
       fr.readAsDataURL(file);
     });
+    const url = rawUrl.replace(/^data:[^;,]*/, `data:${mime}`);
     const img = await new Promise((resolve, reject) => {
       const im = new Image();
       im.onload = () => resolve(im);
@@ -3248,11 +3488,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     return { dataUrl, w, h };
   }
 
-  let importingImage = false;
-
-  async function importImageFile(file) {
-    if (importingImage) return;
-    importingImage = true;
+  async function importImageFile(file, dropAt = null) {
     toast('Adding image…', { type: 'info', duration: 1400 });
     try {
       const { dataUrl, w, h } = await imageToJpeg(file);
@@ -3260,14 +3496,16 @@ export function mountBoard(hostEl, { page, onExit }) {
       const vp = viewportCenterWorld();
       const jitter = (objects.length % 5) * 22;
       const obj = makeImgObject(assetId, dataUrl, w, h, '', vp.x - 240 + jitter, vp.y - 160 + jitter);
+      if (dropAt) {
+        obj.x = Math.round(dropAt.x - obj.w / 2);
+        obj.y = Math.round(dropAt.y - obj.h / 2);
+      }
       commitNewObjects([obj]);
       selectOnly(obj.id);
       setTool('select');
       toast('Image added', { type: 'success' });
     } catch (err) {
       toast(err && err.message ? err.message : 'Could not add the image.', { type: 'error', duration: 5000 });
-    } finally {
-      importingImage = false;
     }
   }
 
@@ -3512,6 +3750,7 @@ export function mountBoard(hostEl, { page, onExit }) {
   function onDocDown(e) {
     if (!menuEl.hidden && !e.target.closest('.wb-menu-wrap')) closeMenu();
     if (shapeMenuEl && !shapeMenuEl.hidden && !e.target.closest('[data-shape-menu]') && !e.target.closest('[data-tool="shapes"]')) closeShapeMenu();
+    if (widgetMenuEl && !widgetMenuEl.hidden && !e.target.closest('[data-widget-menu]') && !e.target.closest('[data-tool="widgets"]')) closeWidgetMenu();
   }
   document.addEventListener('pointerdown', onDocDown, true);
 
@@ -3737,6 +3976,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       }
       closeMenu();
       closeShapeMenu();
+      closeWidgetMenu();
       return;
     }
     if (e.key === '+' || e.key === '=') {
@@ -3784,17 +4024,17 @@ export function mountBoard(hostEl, { page, onExit }) {
     editor.classList.remove('is-dropping');
     if (!files.length) return;
     e.preventDefault();
-    const img = files.find((f) => /^image\//i.test(f.type || ''));
-    if (img) {
-      importImageFile(img);
-      return;
-    }
+    const imgs = files.filter((f) => !!imageMime(f));
     const pdf = files.find((f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || ''));
-    if (pdf) {
-      openPdfModal(pdf);
-      return;
+    if (imgs.length) {
+      const r = canvas.getBoundingClientRect();
+      const base = toWorld(e.clientX - r.left, e.clientY - r.top);
+      imgs.forEach((file, i) => {
+        importImageFile(file, { x: base.x + i * 28, y: base.y + i * 28 });
+      });
     }
-    toast('Drop an image or a PDF file.', { type: 'info' });
+    if (pdf) openPdfModal(pdf);
+    if (!imgs.length && !pdf) toast('Drop an image or a PDF file.', { type: 'info' });
   }
   editor.addEventListener('dragover', onDragOver);
   editor.addEventListener('dragleave', onDragLeave);
@@ -3806,7 +4046,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
     if (document.querySelector('.modal-backdrop')) return;
     const files = e.clipboardData && e.clipboardData.files ? Array.from(e.clipboardData.files) : [];
-    const img = files.find((f) => /^image\//i.test(f.type || ''));
+    const img = files.find((f) => !!imageMime(f));
     if (img) {
       e.preventDefault();
       importImageFile(img);

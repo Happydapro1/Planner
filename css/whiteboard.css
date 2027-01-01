@@ -483,6 +483,22 @@
 .wb-shape-item .ico svg { width: 22px; height: 22px; }
 .wb-shape-item:hover { background: var(--panel-2); color: var(--text); }
 .wb-shape-item.is-active { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.wb-widgets-menu { grid-template-columns: repeat(5, 74px); }
+.wb-sticker-picks { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; max-width: 360px; }
+.wb-sticker-pick {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  font-size: 18px;
+  line-height: 1;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.wb-sticker-pick:hover { border-color: var(--accent); background: var(--panel); }
+.wb-sticker-pick.is-active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 
 /* zoom controls */
 .wb-zoom {

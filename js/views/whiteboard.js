@@ -1,12 +1,12 @@
 /* Whiteboard tab: login gate, board dashboard, share-link join and editor mount. */
 
-import * as store from '../store.js?v=4';
+import * as store from '../store.js?v=5';
 import { getSession } from '../auth.js?v=13';
 import { openAuthModal } from '../account.js?v=21';
 import { icon, pageHead, toast, confirmDialog, promptDialog } from '../ui.js';
 import { esc } from '../util.js';
 import * as api from '../whiteboard/api.js?v=2';
-import { mountBoard } from '../whiteboard/board.js?v=23';
+import { mountBoard } from '../whiteboard/board.js?v=24';
 
 let userId = '';
 let pages = [];
@@ -21,6 +21,7 @@ let loadingFor = '';
 let loadErrorFor = '';
 let loadError = '';
 let loadedRow = null;
+const rowCache = new Map();
 let creating = false;
 
 function refresh() {
@@ -163,7 +164,13 @@ function mountLoaded(root, row) {
   const host = root.querySelector('[data-wb-host]');
   let cleanup = null;
   try {
-    cleanup = mountBoard(host, { page: row, onExit: () => exitBoard() });
+    cleanup = mountBoard(host, {
+      page: row,
+      onExit: () => exitBoard(),
+      onData: (data) => {
+        if (data && typeof data === 'object') rowCache.set(id, { ...row, data });
+      },
+    });
   } catch (err) {
     console.error(err);
     root.innerHTML = boardMessageHtml('Could not open the board. Try again.', true);
@@ -183,6 +190,7 @@ function exitBoard() {
     } catch (err) {
       console.error(err);
     }
+    rowCache.delete(String(b.pageId));
   }
   loadingFor = '';
   loadErrorFor = '';
@@ -337,6 +345,7 @@ async function deleteBoard(id) {
   if (!ok) return;
   try {
     await api.deletePage(id);
+    rowCache.delete(String(id));
     pages = pages.filter((p) => p.id !== id);
     toast('Board deleted', { type: 'success' });
     refresh();
@@ -458,7 +467,7 @@ export function renderWhiteboard(root, state) {
     loadedRow = null;
     loadingFor = '';
     loadErrorFor = '';
-    loadedRow = null;
+    rowCache.clear();
   }
 
   if (!uid) {
@@ -484,6 +493,11 @@ export function renderWhiteboard(root, state) {
   if (activeBoard && activeBoard.pageId === desired && root.contains(activeBoard.el)) return;
 
   destroyBoard();
+  const cachedRow = rowCache.get(desired);
+  if (cachedRow) {
+    mountLoaded(root, cachedRow);
+    return;
+  }
   if (loadedRow && String(loadedRow.id) === desired) {
     mountLoaded(root, loadedRow);
     return;

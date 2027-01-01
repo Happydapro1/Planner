@@ -143,21 +143,36 @@ export function debounce(fn, wait = 300) {
   return wrapped;
 }
 
+function appLocale() {
+  return (typeof document !== 'undefined' && document.documentElement.lang) || undefined;
+}
+
 export function formatLongDate(date) {
-  return new Date(date).toLocaleDateString(undefined, {
+  return new Date(date).toLocaleDateString(appLocale(), {
     weekday: 'long', month: 'long', day: 'numeric', year: 'numeric',
   });
 }
 
 export function formatShortDate(date) {
   const d = new Date(date);
-  return `${MONTH_SHORT[d.getMonth()]} ${d.getDate()}`;
+  try {
+    return d.toLocaleDateString(appLocale(), { month: 'short', day: 'numeric' });
+  } catch {
+    return `${MONTH_SHORT[d.getMonth()]} ${d.getDate()}`;
+  }
 }
 
 export function formatRange(start, end) {
   const s = new Date(start);
   const e = new Date(end);
   const mo = (d) => MONTH_SHORT[d.getMonth()];
+  try {
+    if (typeof Intl !== 'undefined' && Intl.DateTimeFormat && Intl.DateTimeFormat.prototype.formatRange) {
+      return new Intl.DateTimeFormat(appLocale(), { month: 'short', day: 'numeric', year: 'numeric' }).formatRange(s, e);
+    }
+  } catch {
+    /* use the plain format below */
+  }
   if (s.getFullYear() !== e.getFullYear()) {
     return `${mo(s)} ${s.getDate()}, ${s.getFullYear()} – ${mo(e)} ${e.getDate()}, ${e.getFullYear()}`;
   }

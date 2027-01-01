@@ -57,6 +57,7 @@ const BASE_SETTINGS = {
   autoStartBreaks: false,
   autoStartFocus: false,
   defaultFocusCatId: '',
+  language: 'en',
 };
 
 function cleanSettings(raw) {
@@ -66,6 +67,7 @@ function cleanSettings(raw) {
   merged.themeChosen = !!merged.themeChosen;
   // Older versions saved dark as the default before the user picked a theme.
   if (!merged.themeChosen && merged.theme === 'dark') merged.theme = 'system';
+  if (!['en', 'es', 'fr', 'de', 'pt', 'zh', 'ja', 'ko', 'vi'].includes(merged.language)) merged.language = 'en';
   if (!['last', 'week', 'tasks', 'notes', 'focus', 'music', 'stats', 'settings'].includes(merged.startView)) {
     merged.startView = 'last';
   }

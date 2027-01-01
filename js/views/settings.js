@@ -1,6 +1,6 @@
 /* Preferences, categories, notifications and data tools. */
 
-import * as store from '../store.js?v=4';
+import * as store from '../store.js?v=5';
 import { icon, pageHead, toast, confirmDialog, beep, openModal } from '../ui.js';
 import { importIcsFile } from '../ics.js?v=5';
 import { getLocalBackups, restoreBackup } from '../backup.js?v=3';
@@ -9,6 +9,7 @@ import {
   getTwoFactorStatus, setTwoFactorEnabled, listTrustedDevices, removeTrustedDevice, getDeviceInfo, forgetTrustedDevice,
 } from '../auth.js?v=13';
 import { openForgotPasswordModal } from '../account.js?v=21';
+import { LANGUAGES } from '../i18n.js?v=1';
 import {
   dateKey, parseKey, timeInputValue, parseTimeValue, downloadFile, readFileText,
   esc, pad2, addDays, uid, DAY_NAMES, formatLongDate,
@@ -651,6 +652,12 @@ export function renderSettings(root, state) {
         <div class="card settings-card">
           <div class="card-head"><h2>${icon('sun')} Appearance</h2></div>
           <div class="setting-row">
+            <div class="setting-text"><strong>Language</strong><small>Changes the language of the whole app</small></div>
+            <select class="select select-sm" data-setting="language" data-no-i18n aria-label="Language">
+              ${LANGUAGES.map((l) => `<option value="${l.id}" ${s.language === l.id ? 'selected' : ''}>${l.label}</option>`).join('')}
+            </select>
+          </div>
+          <div class="setting-row">
             <div class="setting-text"><strong>Theme</strong><small>Follow the system or pick one</small></div>
             <div class="segmented segmented-sm" data-theme-picker>
               ${['system', 'light', 'dark'].map((t) => `<button type="button" data-theme="${t}" class="${s.theme === t ? 'is-active' : ''}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}
@@ -735,14 +742,17 @@ export function renderSettings(root, state) {
           <div class="card-head"><h2>${icon('command')} Keyboard shortcuts</h2></div>
           <div class="shortcut-grid">
             <div><kbd>⌘</kbd><kbd>K</kbd><span>Command palette</span></div>
-            <div><kbd>1</kbd>–<kbd>8</kbd><span>Switch tabs (1 Planner, 2 Bookings … 8 Settings)</span></div>
+            <div><kbd>1</kbd>–<kbd>9</kbd><span>Switch tabs (1 Planner, 2 Bookings, 3 Whiteboard … 9 Settings)</span></div>
             <div><kbd>N</kbd><span>New event</span></div>
             <div><kbd>⇧</kbd><kbd>N</kbd><span>New task</span></div>
             <div><kbd>T</kbd><span>Jump to today</span></div>
             <div><kbd>D</kbd><span>Toggle dark / light theme</span></div>
             <div><kbd>←</kbd><kbd>→</kbd><span>Previous / next week</span></div>
             <div><kbd>Space</kbd><span>Play / pause music (Music tab)</span></div>
-            <div><kbd>⌘</kbd><kbd>S</kbd><span>Sync now (signed in)</span></div>
+            <div><kbd>⌘</kbd><kbd>S</kbd><span>Save the board (Whiteboard) or sync now (signed in)</span></div>
+            <div><kbd>V</kbd><kbd>H</kbd><kbd>P</kbd><kbd>M</kbd><kbd>E</kbd><kbd>T</kbd><kbd>N</kbd><kbd>S</kbd><kbd>C</kbd><span>Whiteboard tools: select, hand, pen, highlighter, eraser, text, note, shapes, code block</span></div>
+            <div><kbd>⌘</kbd><kbd>D</kbd><span>Duplicate selected objects (Whiteboard)</span></div>
+            <div><kbd>+</kbd><kbd>−</kbd><kbd>!</kbd><span>Zoom in or out and fit all content (Whiteboard)</span></div>
             <div><kbd>⌘</kbd><kbd>Z</kbd><span>Undo</span></div>
             <div><kbd>⇧</kbd><kbd>⌘</kbd><kbd>Z</kbd><span>Redo</span></div>
             <div><kbd>?</kbd><span>Shortcut help</span></div>

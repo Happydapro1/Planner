@@ -1,6 +1,6 @@
 /* App shell: navigation, topbar, shortcuts and reminder engine. */
 
-import * as store from './store.js?v=4';
+import * as store from './store.js?v=5';
 import { ICON, icon, toast, beep } from './ui.js';
 import { renderWeek, refreshWeekNow } from './views/week.js?v=34';
 import { renderMonth } from './month-view.js?v=5';
@@ -9,11 +9,12 @@ import { renderNotes } from './views/notes.js?v=15';
 import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=5';
 import { renderMusic, toggleMusicPlayback, syncMusicMini } from './views/music.js?v=10';
 import { renderStats } from './views/stats.js?v=6';
-import { renderSettings } from './views/settings.js?v=27';
+import { renderSettings } from './views/settings.js?v=28';
 import { renderBooking } from './views/booking.js?v=12';
 import { initBookingCalendar } from './booking-calendar.js?v=4';
-import { renderWhiteboard, handleWhiteboardLink, leaveWhiteboard } from './views/whiteboard.js?v=24';
-import { openPalette, openShortcuts } from './palette.js?v=14';
+import { renderWhiteboard, handleWhiteboardLink, leaveWhiteboard } from './views/whiteboard.js?v=25';
+import { openPalette, openShortcuts } from './palette.js?v=15';
+import { applyLanguage, locale } from './i18n.js?v=1';
 import { openEventModal } from './event-modal.js?v=14';
 import { openTaskModal } from './task-modal.js?v=4';
 import { initAccount } from './account.js?v=21';
@@ -40,7 +41,7 @@ const NAV = [
   { id: 'stats', label: 'Insights', icon: 'chart' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
-const TAB_VIEWS = ['week', 'booking', 'tasks', 'notes', 'focus', 'music', 'stats', 'settings'];
+const TAB_VIEWS = ['week', 'booking', 'whiteboard', 'tasks', 'notes', 'focus', 'music', 'stats', 'settings'];
 
 let lastView = null;
 
@@ -55,6 +56,15 @@ function applyTheme(state) {
   document.documentElement.style.setProperty('--accent', store.COLORS[s.accent] || store.COLORS.indigo);
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', resolved === 'light' ? '#f4f6fb' : '#080b11');
+}
+
+function weekRangeLabel(start, span) {
+  try {
+    const fmt = new Intl.DateTimeFormat(locale() || undefined, { weekday: 'short' });
+    return `${fmt.format(addDays(start, 0))} – ${fmt.format(addDays(start, span))}`;
+  } catch {
+    return `${DAY_SHORT[addDays(start, 0).getDay()]} – ${DAY_SHORT[addDays(start, span).getDay()]}`;
+  }
 }
 
 function weekSummary(state) {
@@ -93,8 +103,8 @@ function renderSidebar(state) {
     </div>
 
     <div class="sidebar-today">
-      <div class="st-eyebrow">${greeting(today)}${name ? `, ${esc(name)}` : ''}</div>
-      <div class="st-date">${today.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</div>
+      <div class="st-eyebrow"><span>${esc(greeting(today))}</span>${name ? `, ${esc(name)}` : ''}</div>
+      <div class="st-date">${today.toLocaleDateString(locale() || undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</div>
       <div class="st-stats">
         <span><strong>${snap.instances.length}</strong> blocks</span>
         <span><strong>${snap.openTasks}</strong> open</span>
@@ -116,7 +126,7 @@ function renderSidebar(state) {
     </nav>
 
     <div class="sidebar-card">
-      <div class="sc-head"><span>This week</span><span class="sc-range">${DAY_SHORT[addDays(startOfWeek(today, state.settings.weekStart), 0).getDay()]} – ${DAY_SHORT[addDays(startOfWeek(today, state.settings.weekStart), state.settings.showWeekends ? 6 : 4).getDay()]}</span></div>
+      <div class="sc-head"><span>This week</span><span class="sc-range">${weekRangeLabel(startOfWeek(today, state.settings.weekStart), state.settings.showWeekends ? 6 : 4)}</span></div>
       <div class="sc-row"><span>${icon('calendar')} Scheduled</span><strong>${durationLabel(summary.minutes)}</strong></div>
       <div class="sc-row"><span>${icon('tasks')} Tasks open</span><strong>${openTasks}</strong></div>
       <div class="sc-row"><span>${icon('timer')} Focus</span><strong>${durationLabel(summary.focus)}</strong></div>
@@ -136,7 +146,7 @@ function renderSidebar(state) {
     btn.addEventListener('click', () => {
       const nav = btn.dataset.nav;
       if (nav === 'whiteboard') {
-        store.setUi({ view: nav, wbPage: '' });
+        store.setUi({ view: nav });
       } else if (nav === 'booking' && store.get().ui.bookSlug) {
         store.setUi({ view: nav, bookSlug: '' });
         try {
@@ -177,6 +187,7 @@ function updateTopbar(state) {
 
 function render() {
   const state = store.get();
+  const prevLang = document.documentElement.lang;
   applyTheme(state);
   renderSidebar(state);
   updateTopbar(state);
@@ -200,6 +211,9 @@ function render() {
     viewRoot.innerHTML = `<div class="page"><div class="empty-state card">${icon('alert')}<p>Something went wrong rendering this view.</p><button class="btn" data-recover>Reload</button></div></div>`;
     viewRoot.querySelector('[data-recover]')?.addEventListener('click', () => window.location.reload());
   }
+  applyLanguage(state.settings.language).then(() => {
+    if (document.documentElement.lang !== prevLang && lastView === view) renderSidebar(store.get());
+  });
   syncMusicMini();
   if (lastView !== view) {
     viewRoot.scrollTop = 0;
@@ -363,6 +377,24 @@ document.getElementById('menuBtn').innerHTML = ICON.menu;
 document.getElementById('undoBtn').innerHTML = ICON.undo;
 document.getElementById('redoBtn').innerHTML = ICON.redo;
 
+function switchTab(num) {
+  const target = TAB_VIEWS[num - 1];
+  if (!target) return;
+  if (target === 'booking' && store.get().ui.bookSlug) {
+    store.setUi({ view: 'booking', bookSlug: '' });
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('book');
+      window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
+    } catch {
+      /* ignore URL errors */
+    }
+  } else {
+    store.setUi({ view: target });
+  }
+  closeSidebar();
+}
+
 document.addEventListener('keydown', (e) => {
   const meta = e.metaKey || e.ctrlKey;
   const typing = isTyping();
@@ -371,6 +403,9 @@ document.addEventListener('keydown', (e) => {
     if (meta && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       openPalette();
+    } else if (!meta && !e.altKey && !typing && /^[1-9]$/.test(e.key) && !document.querySelector('.modal-backdrop, .palette-backdrop')) {
+      e.preventDefault();
+      switchTab(Number(e.key));
     }
     return;
   }
@@ -411,22 +446,9 @@ document.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (!meta && !e.altKey && /^[1-8]$/.test(e.key)) {
+  if (!meta && !e.altKey && /^[1-9]$/.test(e.key)) {
     e.preventDefault();
-    const target = TAB_VIEWS[Number(e.key) - 1];
-    if (target === 'booking' && store.get().ui.bookSlug) {
-      store.setUi({ view: 'booking', bookSlug: '' });
-      try {
-        const url = new URL(window.location.href);
-        url.searchParams.delete('book');
-        window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
-      } catch {
-        /* ignore URL errors */
-      }
-    } else {
-      store.setUi({ view: target });
-    }
-    closeSidebar();
+    switchTab(Number(e.key));
   } else if (e.key === '?') {
     e.preventDefault();
     openShortcuts();

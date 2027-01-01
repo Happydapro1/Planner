@@ -1,6 +1,6 @@
 /* Daily notes with autosave, search and a same-day context panel. */
 
-import * as store from '../store.js?v=4';
+import * as store from '../store.js?v=5';
 import { icon, pageHead, toast, confirmDialog, beep } from '../ui.js';
 import { openEventModal } from '../event-modal.js?v=14';
 import { linkifyNotes } from '../links.js?v=1';

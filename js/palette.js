@@ -1,6 +1,6 @@
 /* ⌘K command palette: jump anywhere, create things, search everything. */
 
-import * as store from './store.js?v=4';
+import * as store from './store.js?v=5';
 import { ICON, icon, openModal, toast } from './ui.js';
 import { openEventModal } from './event-modal.js?v=14';
 import { openTaskModal } from './task-modal.js?v=4';
@@ -39,6 +39,7 @@ function commands() {
     { id: 'new-task', icon: 'tasks', label: 'New task', hint: 'Capture something to do', keys: '⇧N', run: () => openTaskModal({}) },
     { id: 'planner', icon: 'calendar', label: 'Go to planner', hint: 'Week view', run: () => store.setUi({ view: 'week' }) },
     { id: 'booking', icon: 'external', label: 'Open bookings', hint: 'Share your booking link and see bookings', run: () => store.setUi({ view: 'booking', bookSlug: '' }) },
+    { id: 'whiteboard', icon: 'board', label: 'Go to whiteboard', hint: 'Draw, write notes and work together', run: () => store.setUi({ view: 'whiteboard' }) },
     { id: 'tasks', icon: 'tasks', label: 'Go to tasks', hint: 'Task inbox', run: () => store.setUi({ view: 'tasks' }) },
     { id: 'notes', icon: 'note', label: 'Go to notes', hint: 'Daily journal', run: () => store.setUi({ view: 'notes' }) },
     { id: 'focus', icon: 'timer', label: 'Go to focus', hint: 'Start a deep work block', run: () => store.setUi({ view: 'focus' }) },
@@ -211,14 +212,16 @@ function searchRecords(query) {
 export function openShortcuts() {
   const rows = [
     ['⌘ K', 'Command palette'],
-    ['1…8', 'Switch tabs: Planner, Bookings, Tasks, Notes, Focus, Music, Insights, Settings'],
+    ['1…9', 'Switch tabs: Planner, Bookings, Whiteboard, Tasks, Notes, Focus, Music, Insights, Settings'],
+    ['V H P M E T N S C', 'Whiteboard tools: select, hand, pen, highlighter, eraser, text, note, shapes, code block'],
+    ['⌘ D', 'Duplicate selected objects (Whiteboard)'],
     ['N', 'New event'],
     ['⇧ N', 'New task'],
     ['T', 'Jump to today'],
     ['D', 'Toggle dark / light theme'],
     ['← / →', 'Previous / next week'],
     ['Space', 'Play / pause music in the Music tab'],
-    ['⌘ S', 'Sync now when signed in'],
+    ['⌘ S', 'Save the board (Whiteboard) or sync now (signed in)'],
     ['⌘ Z', 'Undo'],
     ['⇧ ⌘ Z', 'Redo'],
     ['?', 'This help'],

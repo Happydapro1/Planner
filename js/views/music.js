@@ -2,7 +2,7 @@
 
 import { icon, pageHead, toast, promptDialog } from '../ui.js';
 import { esc, uid } from '../util.js';
-import * as store from '../store.js?v=4';
+import * as store from '../store.js?v=5';
 
 const API = 'https://api.audius.co/v1';
 const APP = 'TempoPlanner';

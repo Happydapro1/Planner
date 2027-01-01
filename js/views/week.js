@@ -1,6 +1,6 @@
 /* Week / day timetable grid and agenda view. */
 
-import * as store from '../store.js?v=4';
+import * as store from '../store.js?v=5';
 import { icon, pageHead, toast } from '../ui.js';
 import { openEventModal } from '../event-modal.js?v=14';
 import { getSession } from '../auth.js?v=13';

@@ -10,6 +10,7 @@ import {
   CODE_SIZE, CODE_LINE, CODE_PAD, CODE_HEAD, CODE_FONT,
 } from './highlight.js?v=4';
 import { openPdfDocument, parsePageRange, renderPdfPage } from './pdf.js?v=1';
+import { t, locale } from '../i18n.js?v=1';
 
 const PAPER = '#f6f7fb';
 const COLORS = ['#1e293b', '#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#3b82f6', '#8b5cf6', '#ec4899', '#ffffff'];
@@ -37,7 +38,7 @@ const SHAPES = [
 ];
 const SHAPE_KINDS = new Set(SHAPES.map((s) => s[0]));
 const SHAPES_ICON = '<rect x="3" y="3" width="8" height="8" rx="1.5"/><circle cx="17" cy="7" r="4"/><path d="M7 13l4.5 8h-9L7 13z"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>';
-const WIDGETS_ICON = '<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><path d="M17 13v8M13 17h8"/>';
+const WIDGETS_ICON = '<path d="M21 8l-9-5-9 5v8l9 5 9-5V8z"/><path d="M3 8l9 5 9-5M12 13v8M7.5 5.5l9 5M16.5 5.5l-9 5"/>';
 const STICKERS = ['⭐', '❤️', '😀', '🔥', '👍', '🎉', '✅', '💡', '📌', '⚠️'];
 const STICKER_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif';
 const svgIcon = (paths) => `<span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg></span>`;
@@ -129,7 +130,7 @@ function downloadBlob(filename, blob) {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-export function mountBoard(hostEl, { page, onExit }) {
+export function mountBoard(hostEl, { page, onExit, onData }) {
   const session = getSession();
   const user = session && session.user ? session.user : { id: '', display_name: 'Guest' };
   const me = { id: String(user.id || ''), name: cleanName(user.display_name || 'Guest') };
@@ -728,7 +729,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     c.restore();
     let monthName = '';
     try {
-      monthName = now.toLocaleDateString(undefined, { month: 'long' });
+      monthName = now.toLocaleDateString(locale() || undefined, { month: 'long' });
     } catch {
       monthName = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][month];
     }
@@ -744,7 +745,13 @@ export function mountBoard(hostEl, { page, onExit }) {
     const gridH = Math.max(60, h - headH - Math.max(8, h * 0.04));
     const cellW = (w - padX * 2) / 7;
     const cellH = gridH / 7;
-    const weekdays = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+    let weekdays = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+    try {
+      const wdFmt = new Intl.DateTimeFormat(locale() || undefined, { weekday: 'narrow' });
+      weekdays = Array.from({ length: 7 }, (_, i) => wdFmt.format(new Date(2023, 0, 1 + i)));
+    } catch {
+      /* keep the English letters */
+    }
     const small = clamp(cellH * 0.44, 7, 15);
     const numSize = clamp(cellH * 0.48, 8, 18);
     const first = new Date(year, month, 1);
@@ -784,26 +791,13 @@ export function mountBoard(hostEl, { page, onExit }) {
   function drawSticker(c, o) {
     const w = Math.max(40, Number(o.w) || 120);
     const h = Math.max(40, Number(o.h) || 120);
-    const rad = Math.min(w, h) * 0.22;
-    c.save();
-    c.shadowColor = 'rgba(15,23,42,0.18)';
-    c.shadowBlur = Math.min(22, Math.max(8, Math.min(w, h) * 0.14));
-    c.shadowOffsetY = Math.min(9, Math.max(3, Math.min(w, h) * 0.05));
-    c.fillStyle = '#ffffff';
-    rr(c, o.x, o.y, w, h, rad);
-    c.fill();
-    c.restore();
-    c.strokeStyle = 'rgba(148,163,184,0.32)';
-    c.lineWidth = 1;
-    rr(c, o.x + 0.5, o.y + 0.5, w - 1, h - 1, rad);
-    c.stroke();
     const glyph = STICKERS.includes(o.emoji) ? o.emoji : STICKERS[0];
-    const fs = Math.min(w, h) * 0.58;
+    const fs = Math.min(w, h) * 0.94;
     c.save();
     c.font = `${fs}px ${STICKER_FONT}`;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.fillText(glyph, o.x + w / 2, o.y + h / 2 + fs * 0.04);
+    c.fillText(glyph, o.x + w / 2, o.y + h / 2);
     c.restore();
   }
 
@@ -1299,26 +1293,236 @@ export function mountBoard(hostEl, { page, onExit }) {
     requestDraw();
   }
 
+  function cursorMarkup(color) {
+    return `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 3l14 8-6.4 1.6L9.6 19 5 3z" fill="${color}" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="wb-cursor-name"></span>`;
+  }
+  const HAND_MARKUP = '<span class="wb-hand-emoji" aria-hidden="true">✋</span><span class="wb-cursor-name"></span>';
+
   function positionCursor(p) {
     if (!p.cursor) return;
     if (!p.el) {
       const el = document.createElement('div');
       el.className = 'wb-cursor';
-      el.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 3l14 8-6.4 1.6L9.6 19 5 3z" fill="${p.color}" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="wb-cursor-name"></span>`;
+      el.innerHTML = cursorMarkup(p.color);
       const label = el.querySelector('.wb-cursor-name');
       label.textContent = p.name;
       label.style.background = p.color;
       cursorsEl.appendChild(el);
       p.el = el;
     }
+    const hand = Date.now() < (p.handUntil || 0);
+    setPeerHand(p, hand);
     const sx = (p.cursor.x - cam.x) * cam.zoom;
     const sy = (p.cursor.y - cam.y) * cam.zoom;
+    const dancing = highFive && highFive.peerId === p.id;
     if (sx < -40 || sy < -40 || sx > W + 40 || sy > H + 40) {
-      p.el.style.display = 'none';
+      if (!hand && !dancing) p.el.style.display = 'none';
       return;
     }
     p.el.style.display = 'block';
+    if (dancing) return;
     p.el.style.transform = `translate3d(${Math.round(sx)}px, ${Math.round(sy)}px, 0)`;
+  }
+
+  /* Figma-style cursor play: shake a cursor to turn it into a hand, then touch two hands for a high five. */
+  const HAND_MS = 2600;
+  const SHAKE_WINDOW = 700;
+  const HANDS_MEET_PX = 90;
+  const selfSamples = [];
+  const selfPos = { x: 0, y: 0, on: false };
+  const hfCooldown = new Map();
+  let selfHandUntil = 0;
+  let selfHandEl = null;
+  let handTimer = 0;
+  let highFive = null;
+
+  function selfHandActive() {
+    return Date.now() < selfHandUntil;
+  }
+
+  function ensureSelfHand() {
+    if (selfHandEl) return selfHandEl;
+    selfHandEl = document.createElement('div');
+    selfHandEl.className = 'wb-self-hand';
+    selfHandEl.setAttribute('aria-hidden', 'true');
+    selfHandEl.innerHTML = '<span class="wb-hand-emoji">✋</span>';
+    selfHandEl.hidden = true;
+    cursorsEl.appendChild(selfHandEl);
+    return selfHandEl;
+  }
+
+  function clearSelfHand() {
+    selfPos.on = false;
+    selfHandUntil = 0;
+    selfSamples.length = 0;
+    if (selfHandEl) selfHandEl.hidden = true;
+    editor.classList.remove('is-hand-cursor');
+  }
+
+  function setPeerHand(p, hand) {
+    if (!p || !p.el) return;
+    const on = !!hand;
+    if (!!p.elHand === on) return;
+    p.elHand = on;
+    p.el.classList.toggle('is-hand', on);
+    p.el.innerHTML = on ? HAND_MARKUP : cursorMarkup(p.color);
+    const label = p.el.querySelector('.wb-cursor-name');
+    if (label) {
+      label.textContent = p.name;
+      label.style.background = p.color;
+    }
+  }
+
+  function shakeDetected(samples, nowPerf) {
+    while (samples.length && nowPerf - samples[0].t > SHAKE_WINDOW) samples.shift();
+    if (samples.length < 5) return false;
+    let flips = 0;
+    let lastDir = 0;
+    let minX = samples[0].x;
+    let maxX = samples[0].x;
+    for (let i = 1; i < samples.length; i += 1) {
+      const dx = samples[i].x - samples[i - 1].x;
+      if (samples[i].x < minX) minX = samples[i].x;
+      if (samples[i].x > maxX) maxX = samples[i].x;
+      if (Math.abs(dx) < 4) continue;
+      const dir = dx > 0 ? 1 : -1;
+      if (lastDir && dir !== lastDir) flips += 1;
+      lastDir = dir;
+    }
+    return flips >= 4 && maxX - minX >= 28;
+  }
+
+  function positionSelfHand() {
+    if (!selfHandEl) return;
+    const on = selfHandActive() && selfPos.on;
+    selfHandEl.hidden = !on;
+    if (!on || (highFive && highFive.selfEl === selfHandEl)) return;
+    const sx = (selfPos.x - cam.x) * cam.zoom;
+    const sy = (selfPos.y - cam.y) * cam.zoom;
+    selfHandEl.style.transform = `translate3d(${Math.round(sx - 10)}px, ${Math.round(sy - 8)}px, 0)`;
+  }
+
+  function noteSelfCursor(wx, wy) {
+    if (destroyed) return;
+    const nowPerf = performance.now();
+    selfPos.x = wx;
+    selfPos.y = wy;
+    selfPos.on = true;
+    selfSamples.push({ x: (wx - cam.x) * cam.zoom, y: (wy - cam.y) * cam.zoom, t: nowPerf });
+    if (selfHandActive()) return;
+    if (!shakeDetected(selfSamples, nowPerf)) return;
+    selfSamples.length = 0;
+    selfHandUntil = Date.now() + HAND_MS;
+    editor.classList.add('is-hand-cursor');
+    ensureSelfHand().hidden = false;
+    sendCursorNow(wx, wy);
+    ensureHandLoop();
+  }
+
+  function ensureHandLoop() {
+    if (handTimer || destroyed) return;
+    handTimer = setInterval(updateHands, 60);
+  }
+
+  function startHighFive(p, px, py, now) {
+    const sx = (selfPos.x - cam.x) * cam.zoom;
+    const sy = (selfPos.y - cam.y) * cam.zoom;
+    const mx = (sx + px) / 2;
+    const my = (sy + py) / 2;
+    const burst = document.createElement('div');
+    burst.className = 'wb-hifive';
+    burst.innerHTML = '<span class="wb-hifive-burst" aria-hidden="true">✨</span><span class="wb-hifive-text"></span>';
+    const textEl = burst.querySelector('.wb-hifive-text');
+    if (textEl) textEl.textContent = t('High five!');
+    burst.style.left = `${Math.round(mx)}px`;
+    burst.style.top = `${Math.round(my)}px`;
+    cursorsEl.appendChild(burst);
+    setPeerHand(p, true);
+    editor.classList.add('is-hand-cursor');
+    selfHandUntil = Math.max(selfHandUntil, Date.now() + 950);
+    p.handUntil = Math.max(p.handUntil || 0, Date.now() + 950);
+    highFive = {
+      peerId: p.id,
+      start: now,
+      dur: 900,
+      fromSelf: { x: sx - 10, y: sy - 8 },
+      fromPeer: { x: px, y: py },
+      mid: { x: mx, y: my },
+      burstEl: burst,
+      peerEl: p.el,
+      selfEl: ensureSelfHand(),
+    };
+    ensureSelfHand().hidden = false;
+  }
+
+  function animateHighFive(k) {
+    const hf = highFive;
+    if (!hf) return;
+    const grow = k < 0.32 ? k / 0.32 : k < 0.55 ? 1 : Math.max(0, 1 - (k - 0.55) / 0.45);
+    const ease = grow * grow * (3 - 2 * grow);
+    const place = (el, from, dir) => {
+      if (!el) return;
+      const x = from.x + (hf.mid.x - from.x) * 0.62 * ease;
+      const y = from.y + (hf.mid.y - from.y) * 0.62 * ease;
+      el.style.display = 'block';
+      el.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) rotate(${(dir * 16 * ease).toFixed(1)}deg)`;
+    };
+    place(hf.selfEl, hf.fromSelf, 1);
+    place(hf.peerEl, hf.fromPeer, -1);
+  }
+
+  function checkHandsMeet() {
+    if (highFive || destroyed || !selfHandActive() || !selfPos.on) return;
+    const now = Date.now();
+    const sx = (selfPos.x - cam.x) * cam.zoom;
+    const sy = (selfPos.y - cam.y) * cam.zoom;
+    for (const p of peers.values()) {
+      if (now >= (p.handUntil || 0) || !p.cursor || !p.el) continue;
+      if (now - (hfCooldown.get(p.id) || 0) < 3000) continue;
+      const px = (p.cursor.x - cam.x) * cam.zoom;
+      const py = (p.cursor.y - cam.y) * cam.zoom;
+      if (Math.hypot(sx - px, sy - py) > HANDS_MEET_PX) continue;
+      hfCooldown.set(p.id, now);
+      startHighFive(p, px, py, now);
+      if (room && !destroyed) room.send('highfive', { from: me.id, to: p.id, name: me.name, x: round2(p.cursor.x), y: round2(p.cursor.y), at: now });
+      break;
+    }
+  }
+
+  function updateHands() {
+    const now = Date.now();
+    let busy = false;
+    if (selfHandActive()) {
+      busy = true;
+      if (selfHandEl) selfHandEl.hidden = false;
+    } else if (editor.classList.contains('is-hand-cursor')) {
+      editor.classList.remove('is-hand-cursor');
+      if (selfHandEl) selfHandEl.hidden = true;
+      if (selfPos.on && room && !destroyed) sendCursorNow(selfPos.x, selfPos.y);
+    }
+    for (const p of peers.values()) {
+      const on = now < (p.handUntil || 0);
+      setPeerHand(p, on);
+      if (on) busy = true;
+    }
+    if (!highFive) checkHandsMeet();
+    if (highFive) {
+      const k = (Date.now() - highFive.start) / highFive.dur;
+      if (k >= 1) {
+        if (highFive.burstEl) highFive.burstEl.remove();
+        highFive = null;
+        requestDraw();
+        updateCursors();
+      } else {
+        animateHighFive(k);
+        busy = true;
+      }
+    }
+    if (!highFive && selfPos.on) positionSelfHand();
+    if (!busy && !highFive && handTimer) {
+      clearInterval(handTimer);
+      handTimer = 0;
+    }
   }
 
   function updateCursors() {
@@ -1329,13 +1533,15 @@ export function mountBoard(hostEl, { page, onExit }) {
 
   function syncCodeLangSelects() {
     const alive = new Set();
-    for (const o of objects) {
+    for (let oi = 0; oi < objects.length; oi += 1) {
+      const o = objects[oi];
       if (!o || o.t !== 'code') continue;
       alive.add(o.id);
       let el = codeLangEls.get(o.id);
       if (!el) {
         el = document.createElement('select');
         el.className = 'wb-code-lang';
+        el.setAttribute('data-no-i18n', '');
         el.setAttribute('aria-label', 'Code language');
         el.innerHTML = LANG_LIST.map((l) => `<option value="${l.id}">${esc(l.label)}</option>`).join('');
         el.value = o.lang;
@@ -1387,14 +1593,41 @@ export function mountBoard(hostEl, { page, onExit }) {
       const pal = paletteOf(o.lang);
       const headH = CODE_HEAD * sc * cam.zoom;
       const h = Math.max(12, headH - 6 * sc * cam.zoom);
+      const maxW = Math.max(50, Math.round((o.w - 44 * sc) * cam.zoom));
       el.hidden = false;
       el.style.left = `${Math.round(sx + 27 * sc * cam.zoom)}px`;
       el.style.top = `${Math.round(sy + 3 * sc * cam.zoom)}px`;
       el.style.height = `${Math.round(h)}px`;
-      el.style.maxWidth = `${Math.max(50, Math.round((o.w - 44 * sc) * cam.zoom))}px`;
+      el.style.maxWidth = `${maxW}px`;
       el.style.fontSize = `${Math.max(7, 10 * sc * cam.zoom)}px`;
       el.style.background = pal.bar;
       el.style.color = pal.fg;
+      // An image or another object above the code block also covers its language selector.
+      const rx = o.x + 27 * sc;
+      const ry = o.y + 3 * sc;
+      const rw = Math.min(maxW, el.offsetWidth || 72) / cam.zoom;
+      const rh = h / cam.zoom;
+      const overlaps = (b) => b && rx < b.x + b.w && rx + rw > b.x && ry < b.y + b.h && ry + rh > b.y;
+      let covered = false;
+      for (let j = oi + 1; j < objects.length && !covered; j += 1) {
+        const other = objects[j];
+        if (!other || other.id === o.id || other.t === 'stroke') continue;
+        if (overlaps(bboxOf(other))) covered = true;
+      }
+      if (!covered) {
+        for (const other of liveObjs.values()) {
+          if (other && other.id !== o.id && other.t !== 'stroke' && overlaps(bboxOf(other))) {
+            covered = true;
+            break;
+          }
+        }
+      }
+      if (covered) {
+        el.hidden = true;
+        el.style.pointerEvents = 'none';
+        continue;
+      }
+      el.style.pointerEvents = '';
     }
     for (const [id, el] of Array.from(codeLangEls.entries())) {
       if (!alive.has(id)) {
@@ -1860,12 +2093,14 @@ export function mountBoard(hostEl, { page, onExit }) {
     cursorSentAtRef.t = performance.now();
     room.send('cursor', {
       from: me.id, name: me.name, x: round2(wx), y: round2(wy),
+      hand: Date.now() < selfHandUntil,
       edit: editingIdNow(), editAt: editing ? Number(editing.startedAt) || 0 : 0,
     });
   }
 
   function sendCursor(wx, wy) {
     if (!room || destroyed) return;
+    noteSelfCursor(wx, wy);
     const now = performance.now();
     const wait = 55 - (now - cursorSentAtRef.t);
     if (wait > 0) {
@@ -1892,6 +2127,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     }
     cursorPending = null;
     cursorSentAtRef.t = 0;
+    clearSelfHand();
     if (!room || destroyed) return;
     room.send('cursor', { from: me.id, name: me.name, gone: true });
   }
@@ -1903,7 +2139,7 @@ export function mountBoard(hostEl, { page, onExit }) {
   function ensurePeer(id, name) {
     let p = peers.get(id);
     if (!p) {
-      p = { id, name: cleanName(name), color: colorForUser(id), lastSeen: Date.now(), cursor: null, el: null, editingId: null, editingAt: 0 };
+      p = { id, name: cleanName(name), color: colorForUser(id), lastSeen: Date.now(), cursor: null, el: null, editingId: null, editingAt: 0, handUntil: 0, samples: [], elHand: false };
       peers.set(id, p);
     } else if (name) {
       const next = cleanName(name);
@@ -1923,6 +2159,11 @@ export function mountBoard(hostEl, { page, onExit }) {
     if (!p) return;
     if (p.el) p.el.remove();
     peers.delete(id);
+    hfCooldown.delete(id);
+    if (highFive && highFive.peerId === id) {
+      if (highFive.burstEl) highFive.burstEl.remove();
+      highFive = null;
+    }
     updateOnline();
     requestDraw();
   }
@@ -2038,14 +2279,48 @@ export function mountBoard(hostEl, { page, onExit }) {
       }
       if (data.gone) {
         p.cursor = null;
+        p.handUntil = 0;
         if (p.el) {
           p.el.remove();
           p.el = null;
+          p.elHand = false;
         }
       } else {
         p.cursor = { x: Number(data.x) || 0, y: Number(data.y) || 0 };
+        if (data.hand) p.handUntil = Date.now() + HAND_MS;
+        else if (data.hand === false) p.handUntil = 0;
+        const nowPerf = performance.now();
+        if (!p.samples) p.samples = [];
+        p.samples.push({ x: (p.cursor.x - cam.x) * cam.zoom, y: (p.cursor.y - cam.y) * cam.zoom, t: nowPerf });
+        if (Date.now() >= (p.handUntil || 0) && shakeDetected(p.samples, nowPerf)) {
+          p.samples.length = 0;
+          p.handUntil = Date.now() + HAND_MS;
+        }
         positionCursor(p);
+        if (Date.now() < (p.handUntil || 0)) ensureHandLoop();
       }
+    } else if (name === 'highfive') {
+      if (!from || from === me.id) return;
+      if (data.to && String(data.to) !== me.id) return;
+      const p = ensurePeer(from, data.name);
+      p.lastSeen = Date.now();
+      const now = Date.now();
+      if (highFive || now - (hfCooldown.get(p.id) || 0) < 2500) return;
+      const wx = Number(data.x) || 0;
+      const wy = Number(data.y) || 0;
+      const px = (wx - cam.x) * cam.zoom;
+      const py = (wy - cam.y) * cam.zoom;
+      if (!p.cursor) p.cursor = { x: wx, y: wy };
+      if (!selfPos.on) {
+        selfPos.x = cam.x + (px - 26) / cam.zoom;
+        selfPos.y = cam.y + (py + 14) / cam.zoom;
+        selfPos.on = true;
+      }
+      hfCooldown.set(p.id, now);
+      positionCursor(p);
+      startHighFive(p, px, py, now);
+      sendCursorNow(selfPos.x, selfPos.y);
+      ensureHandLoop();
     } else if (name === 'editing') {
       if (!from || from === me.id) return;
       const p = ensurePeer(from, data.name);
@@ -2131,7 +2406,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     closeWidgetMenu();
     shapeMenuEl.hidden = false;
     if (shapesBtn) shapesBtn.setAttribute('aria-expanded', 'true');
-    const cur = SHAPE_KINDS.has(tool) ? tool : lastShape;
+    const cur = SHAPE_KINDS.has(tool) ? tool : '';
     shapeMenuEl.querySelectorAll('[data-shape]').forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.shape === cur);
     });
@@ -2150,8 +2425,16 @@ export function mountBoard(hostEl, { page, onExit }) {
     }
     if (next === 'shapes') {
       if (SHAPE_KINDS.has(tool)) {
-        if (shapeMenuEl && shapeMenuEl.hidden) openShapeMenu();
-        else closeShapeMenu();
+        if (shapeMenuEl && shapeMenuEl.hidden) {
+          openShapeMenu();
+          return;
+        }
+        closeShapeMenu();
+        tool = 'select';
+        if (interaction && interaction.type !== 'pinch') cancelInteraction();
+        updateToolButtons();
+        updateProps();
+        editor.dataset.tool = tool;
         return;
       }
       if (editing) closeEditor();
@@ -2266,11 +2549,28 @@ export function mountBoard(hostEl, { page, onExit }) {
   toolsEl.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-tool]');
     if (!btn) return;
-    if (btn.dataset.tool === 'widgets') {
+    const id = btn.dataset.tool;
+    if (id === 'widgets') {
       toggleWidgetMenu();
       return;
     }
-    setTool(btn.dataset.tool);
+    // Clicking the active tool again turns it off and returns to Select.
+    if (id !== 'select' && id !== 'shapes' && id === tool) {
+      setTool('select');
+      return;
+    }
+    if (id === 'select' && tool === 'select') {
+      closeMenu();
+      closeShapeMenu();
+      closeWidgetMenu();
+      if (selectedIds.size) {
+        selectedIds.clear();
+        updateProps();
+        requestDraw();
+      }
+      return;
+    }
+    setTool(id);
   });
 
   shapeMenuEl?.addEventListener('click', (e) => {
@@ -2278,7 +2578,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     if (!btn) return;
     const kind = btn.dataset.shape;
     if (!SHAPE_KINDS.has(kind)) return;
-    setTool(kind);
+    setTool(tool === kind ? 'select' : kind);
   });
 
   widgetMenuEl?.addEventListener('click', (e) => {
@@ -2286,7 +2586,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     if (!btn) return;
     const id = btn.dataset.widget;
     closeWidgetMenu();
-    if (id === 'code') setTool('code');
+    if (id === 'code') setTool(tool === 'code' ? 'select' : 'code');
     else if (id === 'image') setTool('image');
     else if (id === 'pdf') setTool('pdf');
     else if (id === 'calendar' || id === 'sticker') insertWidget(id);
@@ -3119,7 +3419,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       wrap.style.left = `${(obj.x - cam.x) * cam.zoom}px`;
       wrap.style.top = `${(obj.y - cam.y) * cam.zoom}px`;
       wrap.innerHTML = `<div class="wb-edit-code" style="width:${obj.w}px;height:${obj.h}px">
-        <div class="wb-edit-code-head"><select data-code-lang aria-label="Code language">${LANG_LIST.map((l) => `<option value="${l.id}"${l.id === obj.lang ? ' selected' : ''}>${esc(l.label)}</option>`).join('')}</select><span>Esc or click outside to finish</span></div>
+        <div class="wb-edit-code-head"><select data-code-lang data-no-i18n aria-label="Code language">${LANG_LIST.map((l) => `<option value="${l.id}"${l.id === obj.lang ? ' selected' : ''}>${esc(l.label)}</option>`).join('')}</select><span>Esc or click outside to finish</span></div>
         <div class="wb-edit-code-body" data-code-body style="background:${pal.bg}">
           <div class="wb-edit-code-gutter" aria-hidden="true"><pre class="wb-edit-code-lines" data-code-lines style="color:${pal.com}"></pre></div>
           <pre class="wb-edit-code-hl" data-code-hl aria-hidden="true" style="color:${pal.fg}"></pre>
@@ -4058,12 +4358,12 @@ export function mountBoard(hostEl, { page, onExit }) {
 
   function onPageHide() {
     sendCursorLeave();
-    if (dirty) runSave();
+    if (dirty) saveNow();
   }
   function onVisibility() {
     if (document.visibilityState === 'hidden') {
       sendCursorLeave();
-      if (dirty) runSave();
+      if (dirty) saveNow();
     }
   }
   window.addEventListener('pagehide', onPageHide);
@@ -4079,6 +4379,14 @@ export function mountBoard(hostEl, { page, onExit }) {
     } catch {
       /* ignore */
     }
+    try {
+      if (typeof onData === 'function') onData(serialize());
+    } catch {
+      /* ignore */
+    }
+    clearSelfHand();
+    if (highFive && highFive.burstEl) highFive.burstEl.remove();
+    highFive = null;
     if (room) {
       try {
         room.send('bye', { from: me.id });
@@ -4093,6 +4401,8 @@ export function mountBoard(hostEl, { page, onExit }) {
     }
     clearInterval(helloTimer);
     clearInterval(pruneTimer);
+    clearInterval(handTimer);
+    handTimer = 0;
     if (saveTimer) clearTimeout(saveTimer);
     if (retryTimer) clearTimeout(retryTimer);
     if (titleTimer) clearTimeout(titleTimer);

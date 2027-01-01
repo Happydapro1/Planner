@@ -1,6 +1,6 @@
 /* Month calendar view for the planner. */
 
-import * as store from './store.js?v=4';
+import * as store from './store.js?v=5';
 import { icon, pageHead } from './ui.js';
 import { bookingInstancesForDate } from './booking-calendar.js?v=4';
 import {

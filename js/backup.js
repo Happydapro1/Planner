@@ -1,6 +1,6 @@
 /* One automatic local backup snapshot per day, kept for one week (7 days). */
 
-import * as store from './store.js?v=4';
+import * as store from './store.js?v=5';
 import { dateKey } from './util.js';
 
 const BACKUP_KEY = 'tempo.backups.v1';

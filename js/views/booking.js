@@ -1,6 +1,6 @@
 /* Booking links: host availability, shareable links, open slots and reservations. */
 
-import * as store from '../store.js?v=4';
+import * as store from '../store.js?v=5';
 import { getSession, bookingRequest } from '../auth.js?v=13';
 import { openAuthModal } from '../account.js?v=21';
 import { setBookingCalendarList, refreshBookingCalendar, isBookingGone } from '../booking-calendar.js?v=4';

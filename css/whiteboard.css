@@ -582,6 +582,62 @@
   text-overflow: ellipsis;
 }
 
+/* shake-to-high-five hands */
+.wb-editor.is-hand-cursor .wb-canvas { cursor: none !important; }
+.wb-hand-emoji {
+  display: block;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif;
+  font-size: 44px;
+  line-height: 1;
+  transform-origin: 35% 85%;
+  animation: wbHandWave .45s ease-in-out infinite alternate;
+  filter: drop-shadow(0 3px 6px rgba(15, 23, 42, .28));
+  pointer-events: none;
+  user-select: none;
+}
+.wb-cursor.is-hand .wb-cursor-name { margin: 36px 0 0 4px; }
+.wb-self-hand {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  pointer-events: none;
+  will-change: transform;
+}
+.wb-self-hand[hidden] { display: none; }
+.wb-hifive {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+  animation: wbHifive .9s ease-out forwards;
+}
+.wb-hifive-burst { font-size: 34px; line-height: 1; }
+.wb-hifive-text {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #6366f1;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, .25);
+}
+@keyframes wbHandWave {
+  from { transform: rotate(-14deg); }
+  to { transform: rotate(12deg); }
+}
+@keyframes wbHifive {
+  0% { opacity: 0; transform: translate(-50%, -70%) scale(.6); }
+  25% { opacity: 1; transform: translate(-50%, -105%) scale(1.12); }
+  65% { opacity: 1; transform: translate(-50%, -118%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -150%) scale(.95); }
+}
+
 /* text and code editors over the canvas */
 .wb-overlay { position: absolute; inset: 0; z-index: 18; pointer-events: none; }
 .wb-edit { position: absolute; pointer-events: auto; }

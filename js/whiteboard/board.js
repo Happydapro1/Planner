@@ -2054,7 +2054,7 @@ export function mountBoard(hostEl, { page, onExit }) {
   function updateProps() {
     const isShape = SHAPE_KINDS.has(tool);
     const showColors = ['pen', 'highlighter', 'text', 'note'].includes(tool) || isShape;
-    const showSizes = ['pen', 'highlighter', 'eraser', 'text'].includes(tool) || isShape;
+    const showSizes = ['pen', 'highlighter', 'eraser'].includes(tool) || isShape;
     const editText = editing && editing.obj && editing.obj.t === 'text' ? editing.obj : null;
     const selText = tool === 'select' && selectedIds.size === 1 ? objById(Array.from(selectedIds)[0]) : null;
     const textTarget = editText || (selText && selText.t === 'text' ? selText : null);
@@ -2067,7 +2067,6 @@ export function mountBoard(hostEl, { page, onExit }) {
     propsEl.hidden = false;
     let sizes = PEN_SIZES;
     if (tool === 'highlighter') sizes = HL_SIZES;
-    else if (tool === 'text') sizes = TEXT_SIZES;
     else if (tool === 'eraser') sizes = ERASER_SIZES;
     else if (isShape) sizes = SHAPE_SIZES;
     const cols = tool === 'note' ? NOTE_COLORS : COLORS;
@@ -2078,14 +2077,23 @@ export function mountBoard(hostEl, { page, onExit }) {
     }
     if (showSizes) {
       html += `<div class="wb-sizes">${sizes.map((s, i) => {
-        const dot = tool === 'text' ? String(s) : `<span class="wb-dot" style="width:${Math.min(16, 5 + i * 3.5)}px;height:${Math.min(16, 5 + i * 3.5)}px"></span>`;
+        const dot = `<span class="wb-dot" style="width:${Math.min(16, 5 + i * 3.5)}px;height:${Math.min(16, 5 + i * 3.5)}px"></span>`;
         return `<button type="button" class="wb-size${i === sizeIdx ? ' is-active' : ''}" data-size="${i}" title="${s}px">${dot}</button>`;
       }).join('')}</div>`;
     }
     if (showText) {
       const sizeVal = Math.round(Number(textTarget ? textTarget.size : textSize) || 22);
       const fontVal = textTarget ? (textTarget.font || '') : textFont;
-      html += `<div class="wb-text-fields"><label class="wb-field"><span>Size</span><input class="wb-input" type="number" data-text-size min="8" max="160" step="1" value="${sizeVal}" aria-label="Font size"></label><label class="wb-field"><span>Font</span><input class="wb-input" type="text" data-text-font list="wb-font-list" maxlength="60" value="${esc(fontVal)}" placeholder="Default" spellcheck="false" autocomplete="off" aria-label="Font family"></label><datalist id="wb-font-list">${FONT_CHOICES.map((f) => `<option value="${esc(f)}"></option>`).join('')}</datalist></div>`;
+      const fontList = !fontVal || FONT_CHOICES.includes(fontVal) ? FONT_CHOICES : [fontVal, ...FONT_CHOICES];
+      const fontOptions = `<option value=""${fontVal ? '' : ' selected'}>Default</option>${fontList.map((f) => `<option value="${esc(f)}"${f === fontVal ? ' selected' : ''}>${esc(f)}</option>`).join('')}`;
+      html += `<div class="wb-text-fields">
+        <div class="wb-size-step" role="group" aria-label="Font size">
+          <button type="button" class="wb-step" data-text-step="-1" aria-label="Decrease font size" title="Smaller">−</button>
+          <input class="wb-input" type="number" data-text-size min="8" max="160" step="1" value="${sizeVal}" aria-label="Font size" title="Font size">
+          <button type="button" class="wb-step" data-text-step="1" aria-label="Increase font size" title="Larger">+</button>
+        </div>
+        <select class="wb-input wb-font-select" data-text-font aria-label="Font family" title="Font">${fontOptions}</select>
+      </div>`;
     }
     propsEl.innerHTML = html;
   }
@@ -2114,12 +2122,23 @@ export function mountBoard(hostEl, { page, onExit }) {
     const sb = e.target.closest('[data-size]');
     if (sb) {
       sizeIdx = Number(sb.dataset.size) || 0;
-      if (tool === 'text') {
-        textSize = TEXT_SIZES[sizeIdx] || textSize;
-        const t = currentTextTarget();
-        if (t) applyTextProps(t, { size: textSize }, null);
-      }
       updateProps();
+      requestDraw();
+      return;
+    }
+    const stepBtn = e.target.closest('[data-text-step]');
+    if (stepBtn) {
+      const dir = Number(stepBtn.dataset.textStep) || 0;
+      const t = currentTextTarget();
+      const curSize = t ? Number(t.size) || textSize : textSize;
+      const next = clamp(Math.round(curSize) + dir, 8, 160);
+      textSize = next;
+      if (t) {
+        const pre = editing && editing.obj === t ? null : JSON.stringify(serialize());
+        applyTextProps(t, { size: next }, pre);
+      }
+      const sizeInput = propsEl.querySelector('[data-text-size]');
+      if (sizeInput) sizeInput.value = String(next);
       requestDraw();
     }
   });
@@ -2134,16 +2153,17 @@ export function mountBoard(hostEl, { page, onExit }) {
   propsEl.addEventListener('input', (e) => {
     const fontEl = e.target.closest('[data-text-font]');
     if (fontEl) {
+      if (fontEl.tagName === 'SELECT') return;
       textFont = cleanFontFamily(fontEl.value);
       if (editing && editing.obj && editing.obj.t === 'text') applyTextProps(editing.obj, { font: textFont }, null);
       return;
     }
     const sizeEl = e.target.closest('[data-text-size]');
-    if (sizeEl && editing && editing.obj && editing.obj.t === 'text') {
+    if (sizeEl) {
       const v = Number(sizeEl.value);
       if (Number.isFinite(v)) {
         textSize = clamp(Math.round(v), 8, 160);
-        applyTextProps(editing.obj, { size: textSize }, null);
+        if (editing && editing.obj && editing.obj.t === 'text') applyTextProps(editing.obj, { size: textSize }, null);
       }
     }
   });
@@ -2161,7 +2181,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     const fontEl = e.target.closest('[data-text-font]');
     if (fontEl) {
       textFont = cleanFontFamily(fontEl.value);
-      fontEl.value = textFont;
+      if (fontEl.tagName !== 'SELECT') fontEl.value = textFont;
       const t = currentTextTarget();
       if (t) applyTextProps(t, { font: textFont }, textFieldPre);
       textFieldPre = null;

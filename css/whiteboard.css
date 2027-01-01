@@ -380,8 +380,33 @@
   outline: none;
 }
 .wb-input:focus { border-color: var(--accent); }
-.wb-input[data-text-size] { width: 58px; }
-.wb-input[data-text-font] { width: 118px; }
+.wb-size-step { display: inline-flex; align-items: center; gap: 2px; }
+.wb-step {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.wb-step:hover { border-color: var(--accent); color: var(--accent); }
+.wb-input[data-text-size] {
+  width: 54px;
+  text-align: center;
+  padding: 0 4px;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.wb-input[data-text-size]::-webkit-outer-spin-button,
+.wb-input[data-text-size]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.wb-input[data-text-font] { width: 140px; }
+.wb-font-select { padding: 0 4px; cursor: pointer; }
 
 /* bottom tool bar */
 .wb-tools {

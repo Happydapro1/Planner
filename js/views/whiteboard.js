@@ -1,12 +1,12 @@
 /* Whiteboard tab: login gate, board dashboard, share-link join and editor mount. */
 
 import * as store from '../store.js?v=4';
-import { getSession } from '../auth.js?v=12';
-import { openAuthModal } from '../account.js?v=20';
+import { getSession } from '../auth.js?v=13';
+import { openAuthModal } from '../account.js?v=21';
 import { icon, pageHead, toast, confirmDialog, promptDialog } from '../ui.js';
 import { esc } from '../util.js';
-import * as api from '../whiteboard/api.js?v=1';
-import { mountBoard } from '../whiteboard/board.js?v=20';
+import * as api from '../whiteboard/api.js?v=2';
+import { mountBoard } from '../whiteboard/board.js?v=21';
 
 let userId = '';
 let pages = [];

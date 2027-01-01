@@ -2,24 +2,24 @@
 
 import * as store from './store.js?v=4';
 import { ICON, icon, toast, beep } from './ui.js';
-import { renderWeek, refreshWeekNow } from './views/week.js?v=33';
+import { renderWeek, refreshWeekNow } from './views/week.js?v=34';
 import { renderMonth } from './month-view.js?v=5';
 import { renderTasks } from './views/tasks.js?v=7';
 import { renderNotes } from './views/notes.js?v=15';
 import { renderFocus, isFocusTimerRunning } from './views/focus.js?v=5';
 import { renderMusic, toggleMusicPlayback, syncMusicMini } from './views/music.js?v=10';
 import { renderStats } from './views/stats.js?v=6';
-import { renderSettings } from './views/settings.js?v=26';
-import { renderBooking } from './views/booking.js?v=11';
-import { initBookingCalendar } from './booking-calendar.js?v=3';
-import { renderWhiteboard, handleWhiteboardLink, leaveWhiteboard } from './views/whiteboard.js?v=21';
+import { renderSettings } from './views/settings.js?v=27';
+import { renderBooking } from './views/booking.js?v=12';
+import { initBookingCalendar } from './booking-calendar.js?v=4';
+import { renderWhiteboard, handleWhiteboardLink, leaveWhiteboard } from './views/whiteboard.js?v=22';
 import { openPalette, openShortcuts } from './palette.js?v=14';
 import { openEventModal } from './event-modal.js?v=14';
 import { openTaskModal } from './task-modal.js?v=4';
-import { initAccount } from './account.js?v=20';
-import { initSync, syncNow } from './sync.js?v=12';
+import { initAccount } from './account.js?v=21';
+import { initSync, syncNow } from './sync.js?v=13';
 import { initBackup } from './backup.js?v=3';
-import { getSession, onAuthChange } from './auth.js?v=12';
+import { getSession, onAuthChange } from './auth.js?v=13';
 import {
   dateKey, parseKey, addDays, startOfWeek, weekDates, durationLabel, clamp,
   snapMinutes, greeting, DAY_SHORT, timeLabel, formatLongDate, esc,

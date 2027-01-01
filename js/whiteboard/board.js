@@ -2,9 +2,9 @@
 
 import { icon, toast, confirmDialog, openModal } from '../ui.js';
 import { esc, downloadFile, initials, clamp, uid } from '../util.js';
-import { getSession } from '../auth.js?v=12';
-import * as api from './api.js?v=1';
-import { createRoom } from './realtime.js?v=1';
+import { getSession } from '../auth.js?v=13';
+import * as api from './api.js?v=2';
+import { createRoom } from './realtime.js?v=2';
 import {
   highlightLines, wrapCodeLines, measureCode, paletteOf, langLabel, LANG_LIST,
   CODE_SIZE, CODE_LINE, CODE_PAD, CODE_HEAD, CODE_FONT,

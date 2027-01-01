@@ -3,11 +3,11 @@
 import * as store from '../store.js?v=4';
 import { icon, pageHead, toast } from '../ui.js';
 import { openEventModal } from '../event-modal.js?v=14';
-import { getSession } from '../auth.js?v=12';
+import { getSession } from '../auth.js?v=13';
 import { ensureHolidays, holidayLabel } from '../holidays.js?v=1';
 import { openTaskModal } from '../task-modal.js?v=4';
 import { scheduleTask } from '../schedule.js?v=4';
-import { bookingInstancesForDate } from '../booking-calendar.js?v=3';
+import { bookingInstancesForDate } from '../booking-calendar.js?v=4';
 import {
   uid, dateKey, parseKey, addDays, startOfWeek, timeLabel, durationLabel, esc, formatRange,
   isToday, clamp, snapMinutes, greeting, formatLongDate, DAY_SHORT, DAY_NAMES,

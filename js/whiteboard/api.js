@@ -1,6 +1,6 @@
 /* Whiteboard REST helpers: pages, share links and stored image assets. */
 
-import { authFetch, getSession } from '../auth.js?v=12';
+import { authFetch, getSession } from '../auth.js?v=13';
 
 const ID_RE = /^[a-z0-9-]{8,64}$/i;
 

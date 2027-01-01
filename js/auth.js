@@ -152,9 +152,9 @@ function parseUser(raw) {
   };
 }
 
-function sessionFrom(json) {
+function sessionFrom(json, fallbackUser = null) {
   if (!json || !json.access_token) return null;
-  const user = parseUser(json.user);
+  const user = parseUser(json.user) || (fallbackUser && fallbackUser.id ? fallbackUser : null);
   if (!user) return null;
   const expiresAt = Number(json.expires_at)
     || (Math.floor(Date.now() / 1000) + (Number(json.expires_in) || 3600));
@@ -472,26 +472,92 @@ export async function updateAvatar(value) {
   return next.user;
 }
 
+function refreshEndedError() {
+  const err = new Error('Your session ended. Log in again.');
+  err.ended = true;
+  return err;
+}
+
+function refreshDenied(err) {
+  if (!err) return false;
+  if (err.ended) return true;
+  if (err.network) return false;
+  const status = Number(err.status) || 0;
+  if (status === 429 || status >= 500) return false;
+  if (status !== 400 && status !== 401 && status !== 403) return false;
+  const raw = err.raw && typeof err.raw === 'object' ? err.raw : {};
+  const code = String(err.code || raw.error_code || '').toLowerCase();
+  const msg = `${err.message || ''} ${raw.msg || ''} ${raw.error_description || ''} ${raw.error || ''}`.toLowerCase();
+  return code.includes('refresh_token')
+    || code.includes('session_expired')
+    || code.includes('session_not_found')
+    || code.includes('invalid_grant')
+    || msg.includes('refresh token')
+    || msg.includes('session expired')
+    || msg.includes('invalid_grant')
+    || msg.includes('invalid grant');
+}
+
+function isFresh(s) {
+  return !!(s && s.expires_at && Number(s.expires_at) * 1000 > Date.now() + 60000);
+}
+
+/** Take the newest saved session, for example after another tab refreshed it. */
+function adoptStoredSession() {
+  let stored = null;
+  try {
+    stored = loadSession();
+  } catch {
+    stored = null;
+  }
+  if (!stored) return null;
+  if (!session || stored.access_token !== session.access_token || stored.refresh_token !== session.refresh_token) {
+    session = stored;
+  }
+  return stored;
+}
+
 async function doRefresh() {
-  if (!session || !session.refresh_token) throw new Error('Your session ended. Log in again.');
+  const stored = adoptStoredSession();
+  const base = stored && stored.refresh_token ? stored : session;
+  if (!base || !base.refresh_token) throw refreshEndedError();
+  if (isFresh(base)) return base;
   const json = await api('/auth/v1/token?grant_type=refresh_token', {
     method: 'POST',
-    body: { refresh_token: session.refresh_token },
+    body: { refresh_token: base.refresh_token },
   });
-  const next = sessionFrom(json);
-  if (!next) throw new Error('Your session ended. Log in again.');
-  if (!next.refresh_token) next.refresh_token = session.refresh_token;
+  const next = sessionFrom(json, base.user);
+  if (!next) throw refreshEndedError();
+  if (!next.refresh_token) next.refresh_token = base.refresh_token;
   // Keep the same listener state; a token refresh does not change the user.
   saveSession(next);
   return next;
 }
 
+function withRefreshLock(task) {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
+      return navigator.locks.request('tempo.auth.refresh', task);
+    }
+  } catch {
+    /* Locks are optional; the saved-session check still handles most races. */
+  }
+  return task();
+}
+
 function refreshOnce() {
   if (!refreshPromise) {
-    refreshPromise = doRefresh()
+    refreshPromise = withRefreshLock(doRefresh)
       .catch((err) => {
-        saveSession(null);
-        emit('expired');
+        // Another tab may have renewed the session while this request failed.
+        const stored = adoptStoredSession();
+        if (isFresh(stored)) return stored;
+        // Only log out when the server rejects the refresh token. Keep the
+        // session through network errors, rate limits and server errors.
+        if (refreshDenied(err)) {
+          saveSession(null);
+          emit('expired');
+        }
         throw err;
       })
       .finally(() => {
@@ -503,9 +569,47 @@ function refreshOnce() {
 
 export async function ensureFreshSession() {
   if (!session) return null;
-  if (session.expires_at && session.expires_at * 1000 > Date.now() + 60000) return session;
-  if (!session.refresh_token) return session;
+  const stored = adoptStoredSession();
+  const active = isFresh(stored) ? stored : session;
+  if (!active) return null;
+  if (isFresh(active)) return active;
+  if (!active.refresh_token) return active;
   return refreshOnce();
+}
+
+function refreshIfNeeded() {
+  if (!session || !session.refresh_token) return;
+  if (isFresh(session)) return;
+  refreshOnce().catch(() => {});
+}
+
+if (typeof window !== 'undefined') {
+  // Keep tabs in step when one tab logs in, logs out or renews the session.
+  window.addEventListener('storage', (e) => {
+    if (e.key !== SESSION_KEY) return;
+    const next = loadSession();
+    if (next) {
+      const beforeId = session && session.user ? session.user.id : '';
+      const changed = !session
+        || next.access_token !== session.access_token
+        || next.refresh_token !== session.refresh_token
+        || (next.user && next.user.id ? next.user.id : '') !== beforeId;
+      session = next;
+      if (changed) emit('session');
+    } else if (session) {
+      session = null;
+      emit('signout');
+    }
+  });
+  // Renew after a long break before the user makes a request.
+  window.addEventListener('focus', refreshIfNeeded);
+  window.addEventListener('online', refreshIfNeeded);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') refreshIfNeeded();
+  });
+  setInterval(() => {
+    if (document.visibilityState === 'visible') refreshIfNeeded();
+  }, 60000);
 }
 
 /** Authenticated request to Supabase REST. Retries once after a token refresh. */

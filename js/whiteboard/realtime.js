@@ -1,7 +1,7 @@
 /* Small Supabase Realtime (Phoenix) client: one public broadcast channel per board room.
    Ephemeral messages only (ops, cursors, presence). Saved data goes through REST. */
 
-import { SUPABASE_URL, SUPABASE_KEY } from '../auth.js?v=12';
+import { SUPABASE_URL, SUPABASE_KEY } from '../auth.js?v=13';
 
 export function createRoom({ roomKey, userId, onEvent, onStatus }) {
   let ws = null;

@@ -16,7 +16,6 @@ const COLORS = ['#1e293b', '#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6'
 const NOTE_COLORS = ['#fef08a', '#fbcfe8', '#bfdbfe', '#bbf7d0', '#ddd6fe', '#fed7aa'];
 const PEN_SIZES = [2.5, 4.5, 8, 14];
 const HL_SIZES = [14, 24, 36, 52];
-const TEXT_SIZES = [16, 22, 30, 44];
 const SHAPE_SIZES = [2, 4, 8, 14];
 const ERASER_SIZES = [10, 18, 30, 46];
 const ZOOM_STEP = 1.5;
@@ -138,7 +137,7 @@ export function mountBoard(hostEl, { page, onExit }) {
   let color = COLORS[0];
   let noteColor = NOTE_COLORS[0];
   let sizeIdx = 1;
-  let textSize = TEXT_SIZES[1];
+  let textSize = 14;
   let textFont = '';
   let lastLang = 'javascript';
   try {
@@ -284,7 +283,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       obj.color = typeof obj.color === 'string' ? obj.color.slice(0, 32) : COLORS[0];
       if (obj.t === 'text') {
         obj.w = clamp(n(obj.w, 320), 60, 2400);
-        obj.size = clamp(n(obj.size, 22), 8, 160);
+        obj.size = clamp(n(obj.size, 14), 8, 160);
         obj.font = cleanFontFamily(obj.font);
         if (!obj.font) delete obj.font;
         obj.text = String(obj.text ?? '').slice(0, 20000);
@@ -458,7 +457,7 @@ export function mountBoard(hostEl, { page, onExit }) {
   }
 
   function textLines(o) {
-    const size = Number(o.size) || 22;
+    const size = Number(o.size) || 14;
     return wrapLines(o.text, fontFor(500, size, o.font), Math.max(80, Number(o.w) || 320));
   }
 
@@ -562,7 +561,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       return { x: g.bounds.minX, y: g.bounds.minY, w: g.bounds.maxX - g.bounds.minX, h: g.bounds.maxY - g.bounds.minY };
     }
     if (o.t === 'text') {
-      const size = Number(o.size) || 22;
+      const size = Number(o.size) || 14;
       const lines = textLines(o);
       return { x: o.x, y: o.y, w: Math.max(40, Number(o.w) || 320), h: Math.max(size, lines.length * size * 1.35) };
     }
@@ -637,7 +636,7 @@ export function mountBoard(hostEl, { page, onExit }) {
 
   function drawText(c, o) {
     if (editing && editing.obj === o) return;
-    const size = Number(o.size) || 22;
+    const size = Number(o.size) || 14;
     const lines = textLines(o);
     const lh = size * 1.35;
     c.font = fontFor(500, size, o.font);
@@ -2027,7 +2026,7 @@ export function mountBoard(hostEl, { page, onExit }) {
   function applyTextProps(o, patch, preSnap) {
     if (!o || o.t !== 'text') return;
     if (preSnap) remember(preSnap);
-    if (patch.size != null) o.size = clamp(Number(patch.size) || 22, 8, 160);
+    if (patch.size != null) o.size = clamp(Number(patch.size) || 14, 8, 160);
     if (patch.font !== undefined) {
       const fam = cleanFontFamily(patch.font);
       if (fam) o.font = fam;
@@ -2082,7 +2081,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       }).join('')}</div>`;
     }
     if (showText) {
-      const sizeVal = Math.round(Number(textTarget ? textTarget.size : textSize) || 22);
+      const sizeVal = Math.round(Number(textTarget ? textTarget.size : textSize) || 14);
       const fontVal = textTarget ? (textTarget.font || '') : textFont;
       const fontList = !fontVal || FONT_CHOICES.includes(fontVal) ? FONT_CHOICES : [fontVal, ...FONT_CHOICES];
       const fontOptions = `<option value=""${fontVal ? '' : ' selected'}>Default</option>${fontList.map((f) => `<option value="${esc(f)}"${f === fontVal ? ' selected' : ''}>${esc(f)}</option>`).join('')}`;
@@ -2347,7 +2346,7 @@ export function mountBoard(hostEl, { page, onExit }) {
         }
         interaction = {
           type: 'resize', obj: sel, start: w, origW: sel.w, origH: objHeight(sel), origX: sel.x, origY: sel.y,
-          origScale: Number(sel.sc) || 1, origSize: Number(sel.size) || 22,
+          origScale: Number(sel.sc) || 1, origSize: Number(sel.size) || 14,
           preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
         };
         return;
@@ -2364,7 +2363,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       selectedIds.add(side.obj.id);
       interaction = {
         type: 'resize', obj: side.obj, start: w, origW: side.obj.w, origH: objHeight(side.obj), origX: side.obj.x, origY: side.obj.y,
-        origScale: Number(side.obj.sc) || 1, origSize: Number(side.obj.size) || 22, codeSide: side.side,
+        origScale: Number(side.obj.sc) || 1, origSize: Number(side.obj.size) || 14, codeSide: side.side,
         preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
       };
       updateProps();
@@ -2462,7 +2461,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       } else {
         const rw = (it.origW + dx) / Math.max(1, it.origW);
         const rh = (it.origH + dy) / Math.max(1, it.origH);
-        const os = Number(it.origSize) || 22;
+        const os = Number(it.origSize) || 14;
         const minF = Math.max(8 / os, 90 / Math.max(1, it.origW));
         const maxF = Math.min(160 / os, 2400 / Math.max(1, it.origW));
         const factor = clamp((rw + rh) / 2, Math.min(minF, maxF), maxF);
@@ -2617,7 +2616,7 @@ export function mountBoard(hostEl, { page, onExit }) {
       if (sel && canResize(sel)) {
         interaction = {
           type: 'resize', obj: sel, start: w, origW: sel.w, origH: objHeight(sel), origX: sel.x, origY: sel.y,
-          origScale: Number(sel.sc) || 1, origSize: Number(sel.size) || 22,
+          origScale: Number(sel.sc) || 1, origSize: Number(sel.size) || 14,
           preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
         };
         if (keepSide) interaction.codeSide = keepSide;
@@ -2807,7 +2806,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     const preSnap = JSON.stringify(serialize());
     const obj = {
       id: uid('tx'), t: 'text', x: round2(w.x), y: round2(w.y), w: 340,
-      text: '', color, size: clamp(Number(textSize) || 22, 8, 160), m: Date.now(),
+      text: '', color, size: clamp(Number(textSize) || 14, 8, 160), m: Date.now(),
     };
     if (textFont) obj.font = textFont;
     setLocalObject(obj);
@@ -2867,7 +2866,7 @@ export function mountBoard(hostEl, { page, onExit }) {
     let codeLeftEl = null;
     let codeRightEl = null;
     if (obj.t === 'text') {
-      const size = clamp(Number(obj.size) || 22, 8, 160);
+      const size = clamp(Number(obj.size) || 14, 8, 160);
       wrap.style.left = `${(obj.x - cam.x) * cam.zoom}px`;
       wrap.style.top = `${(obj.y - cam.y) * cam.zoom}px`;
       wrap.innerHTML = `<textarea class="wb-edit-text" spellcheck="false" aria-label="Edit text"></textarea>`;
@@ -3009,7 +3008,7 @@ export function mountBoard(hostEl, { page, onExit }) {
         const w = pointerWorld(e);
         interaction = {
           type: 'resize', obj: sel, start: w, origW: sel.w, origH: objHeight(sel), origX: sel.x, origY: sel.y,
-          origScale: Number(sel.sc) || 1, origSize: Number(sel.size) || 22,
+          origScale: Number(sel.sc) || 1, origSize: Number(sel.size) || 14,
           preSnap: JSON.stringify(serialize()), moved: false, pointerId: e.pointerId,
         };
         if (side) interaction.codeSide = side;

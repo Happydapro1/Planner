@@ -10,7 +10,7 @@ import {
   CODE_SIZE, CODE_LINE, CODE_PAD, CODE_HEAD, CODE_FONT,
 } from './highlight.js?v=4';
 import { openPdfDocument, parsePageRange, renderPdfPage } from './pdf.js?v=1';
-import { t, locale } from '../i18n.js?v=1';
+import { t, locale } from '../i18n.js?v=2';
 
 const PAPER = '#f6f7fb';
 const COLORS = ['#1e293b', '#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#3b82f6', '#8b5cf6', '#ec4899', '#ffffff'];
@@ -38,7 +38,7 @@ const SHAPES = [
 ];
 const SHAPE_KINDS = new Set(SHAPES.map((s) => s[0]));
 const SHAPES_ICON = '<rect x="3" y="3" width="8" height="8" rx="1.5"/><circle cx="17" cy="7" r="4"/><path d="M7 13l4.5 8h-9L7 13z"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>';
-const WIDGETS_ICON = '<path d="M21 8l-9-5-9 5v8l9 5 9-5V8z"/><path d="M3 8l9 5 9-5M12 13v8M7.5 5.5l9 5M16.5 5.5l-9 5"/>';
+const WIDGETS_ICON = '<circle cx="12" cy="12" r="9" fill="currentColor" stroke="none" opacity=".16"/><path d="M12 8.5v7M8.5 12h7"/>';
 const STICKERS = ['⭐', '❤️', '😀', '🔥', '👍', '🎉', '✅', '💡', '📌', '⚠️'];
 const STICKER_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif';
 const svgIcon = (paths) => `<span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg></span>`;
@@ -2530,7 +2530,7 @@ export function mountBoard(hostEl, { page, onExit, onData }) {
       const sizeVal = Math.round(Number(textTarget ? textTarget.size : textSize) || 14);
       const fontVal = textTarget ? (textTarget.font || '') : textFont;
       const fontList = !fontVal || FONT_CHOICES.includes(fontVal) ? FONT_CHOICES : [fontVal, ...FONT_CHOICES];
-      const fontOptions = `<option value=""${fontVal ? '' : ' selected'}>Default</option>${fontList.map((f) => `<option value="${esc(f)}"${f === fontVal ? ' selected' : ''}>${esc(f)}</option>`).join('')}`;
+      const fontOptions = `<option value=""${fontVal ? '' : ' selected'}>Default</option>${fontList.map((f) => `<option value="${esc(f)}" data-no-i18n${f === fontVal ? ' selected' : ''}>${esc(f)}</option>`).join('')}`;
       html += `<div class="wb-text-fields">
         <div class="wb-size-step" role="group" aria-label="Font size">
           <button type="button" class="wb-step" data-text-step="-1" aria-label="Decrease font size" title="Smaller">−</button>

@@ -56,7 +56,7 @@ export function t(text) {
 async function loadDict(lang) {
   if (lang === 'en') return null;
   try {
-    const mod = await import(`./i18n/${lang}.js?v=1`);
+    const mod = await import(`./i18n/${lang}.js?v=2`);
     return mod && mod.default ? mod.default : null;
   } catch (err) {
     console.error('Could not load language', lang, err);

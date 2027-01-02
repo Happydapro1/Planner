@@ -9,7 +9,7 @@ import {
   getTwoFactorStatus, setTwoFactorEnabled, listTrustedDevices, removeTrustedDevice, getDeviceInfo, forgetTrustedDevice,
 } from '../auth.js?v=13';
 import { openForgotPasswordModal } from '../account.js?v=21';
-import { LANGUAGES } from '../i18n.js?v=3';
+import { LANGUAGES } from '../i18n.js?v=4';
 import {
   dateKey, parseKey, timeInputValue, parseTimeValue, downloadFile, readFileText,
   esc, pad2, addDays, uid, DAY_NAMES, formatLongDate,

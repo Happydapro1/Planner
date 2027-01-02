@@ -19,6 +19,7 @@ const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'NOSCRIPT', 'CODE', 'P
 let current = 'en';
 let applied = false;
 let dict = null;
+let templates = [];
 let token = 0;
 let observer = null;
 let originalTitle = '';
@@ -38,12 +39,49 @@ export function locale() {
   return current || 'en';
 }
 
+function compileTemplates(data) {
+  const list = [];
+  for (const [key, value] of Object.entries(data)) {
+    if (!/\{[a-z]\}/.test(key)) continue;
+    const names = [];
+    const token = /\{[a-z]\}|\(s\)|[.*+?^${}()|[\]\\]/g;
+    let re = '';
+    let last = 0;
+    let m;
+    while ((m = token.exec(key))) {
+      re += key.slice(last, m.index);
+      if (m[0] === '(s)') re += 's?';
+      else if (/^\{[a-z]\}$/.test(m[0])) {
+        const name = m[0].slice(1, -1);
+        names.push(name);
+        re += name === 't' ? '(.+?)' : '(\\d+)';
+      } else re += `\\${m[0]}`;
+      last = m.index + m[0].length;
+    }
+    re += key.slice(last);
+    list.push({ re: new RegExp(`^${re}$`), names, value });
+  }
+  return list;
+}
+
 function lookup(raw) {
   if (!dict) return '';
   const key = norm(raw);
   if (dict[key]) return dict[key];
   const m = key.match(/^(.+?)\s*(\([A-Za-z0-9 +⌘⇧⌥⌃]+\))$/);
   if (m && dict[m[1]]) return `${dict[m[1]]} ${m[2]}`;
+  for (const tpl of templates) {
+    const hit = key.match(tpl.re);
+    if (!hit) continue;
+    const vars = {};
+    tpl.names.forEach((name, i) => { vars[name] = hit[i + 1]; });
+    return tpl.value.replace(/\{([a-z])\}/g, (_, name) => vars[name] ?? '');
+  }
+  const num = key.match(/^(\d+)(.*)$/);
+  if (num) {
+    const zero = `0${num[2]}`;
+    if (dict[zero]) return dict[zero].replace('0', num[1]);
+  }
   return '';
 }
 
@@ -56,7 +94,7 @@ export function t(text) {
 async function loadDict(lang) {
   if (lang === 'en') return null;
   try {
-    const mod = await import(`./i18n/${lang}.js?v=2`);
+    const mod = await import(`./i18n/${lang}.js?v=3`);
     return mod && mod.default ? mod.default : null;
   } catch (err) {
     console.error('Could not load language', lang, err);
@@ -114,7 +152,12 @@ function walk(node) {
     return;
   }
   if (node.nodeType !== 1) return;
-  if (SKIP_TAGS.has(node.tagName)) return;
+  if (SKIP_TAGS.has(node.tagName)) {
+    if (node.tagName === 'TEXTAREA' && !node.hasAttribute('data-no-i18n')) {
+      for (const name of ATTRS) translateAttr(node, name);
+    }
+    return;
+  }
   if (node.hasAttribute && node.hasAttribute('data-no-i18n')) return;
   if (node.isContentEditable) return;
   for (const name of ATTRS) translateAttr(node, name);
@@ -172,6 +215,7 @@ export async function applyLanguage(lang) {
   document.documentElement.lang = next;
   if (next === 'en') {
     dict = null;
+    templates = [];
     stopObserver();
     if (document.body) walk(document.body);
     translateTitle();
@@ -180,6 +224,7 @@ export async function applyLanguage(lang) {
   const data = await loadDict(next);
   if (my !== token) return;
   dict = data || {};
+  templates = compileTemplates(dict);
   if (document.body) walk(document.body);
   translateTitle();
   startObserver();

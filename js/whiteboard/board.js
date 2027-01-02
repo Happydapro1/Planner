@@ -10,7 +10,7 @@ import {
   CODE_SIZE, CODE_LINE, CODE_PAD, CODE_HEAD, CODE_FONT,
 } from './highlight.js?v=4';
 import { openPdfDocument, parsePageRange, renderPdfPage } from './pdf.js?v=1';
-import { t, locale } from '../i18n.js?v=2';
+import { t, locale } from '../i18n.js?v=3';
 
 const PAPER = '#f6f7fb';
 const COLORS = ['#1e293b', '#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#3b82f6', '#8b5cf6', '#ec4899', '#ffffff'];
